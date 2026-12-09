@@ -38,7 +38,8 @@ class SendPaymentReminders extends Command
             foreach ($details as $detail) {
                 $loan = $detail->payment->loan;
                 $email = $loan->customer?->email;
-                if (blank($email)) {
+                // Con una aclaración abierta en la UNE no se le recuerda el pago
+                if (blank($email) || $loan->hasOpenClarification()) {
                     continue;
                 }
 

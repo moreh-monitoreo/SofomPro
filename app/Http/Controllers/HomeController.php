@@ -32,10 +32,27 @@ class HomeController extends Controller
                 'start_at' => $this->date($loan->start_at),
                 'paid_at' => $this->date($loan->paid_at),
                 'summary' => $portfolio->summary($loan),
+                'statements' => $loan->statements()->orderByDesc('period_start')->limit(12)->get()
+                    ->map(fn ($s) => ['id' => $s->id, 'label' => $s->label()])->values(),
             ]);
+
+        $customer = $isStaff ? null : \App\Models\Customer::where('user_id', $user->id)->first();
 
         return Inertia::render('Dashboard', [
             'loans' => $loans,
+            'complaints' => $customer
+                ? \App\Models\Complaint::where('customer_id', $customer->id)->latest('id')->limit(20)->get()
+                    ->map(fn ($c) => ComplaintController::present($c))->values()
+                : [],
+            'complaintTypes' => $customer ? \App\Models\Complaint::TYPES : [],
+            'fiscal' => $customer ? [
+                'customer' => $customer->only(['id', 'rfc', 'wants_invoice', 'tax_name', 'tax_regime', 'tax_zip', 'cfdi_use']),
+                'regimes' => \App\Models\Invoice::REGIMES,
+                'uses' => \App\Models\Invoice::USES,
+                'invoices' => \App\Models\Invoice::where('customer_id', $customer->id)->where('status', 'timbrada')->latest('id')->limit(24)->get()
+                    ->map(fn ($i) => ['id' => $i->id, 'date' => $i->stamped_at?->format('d/m/Y'), 'total' => $i->total, 'has_pdf' => (bool) $i->pdf_path, 'has_xml' => (bool) $i->xml_path])->values(),
+            ] : null,
+            'une' => $customer ? collect(config('promas.une'))->only(['phone', 'email', 'schedule']) : null,
             'staff' => $isStaff ? $this->staffMetrics($portfolio) : null,
             'message' => session('message'),
         ]);

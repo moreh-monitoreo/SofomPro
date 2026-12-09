@@ -11,8 +11,13 @@ use App\Http\Controllers\PipelineController;
 use App\Http\Controllers\PortfolioController;
 use App\Http\Controllers\ReceiptController;
 use App\Http\Controllers\AuthSiteController;
+use App\Http\Controllers\AccountStatementController;
 use App\Http\Controllers\CashController;
+use App\Http\Controllers\ComplaintController;
+use App\Http\Controllers\InvoiceController;
+use App\Http\Controllers\PldController;
 use App\Http\Controllers\CollectionController;
+use App\Http\Controllers\ExpedienteController;
 use App\Http\Controllers\ContactRequestController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\LoansController;
@@ -71,6 +76,14 @@ Route::middleware(['auth', 'two-factor'])->group(function () {
     Route::post('/create-checkout-session', [StripeController::class, 'createCheckoutSession']);
 
     Route::get('receipts/{loan}/{detail}', [ReceiptController::class, 'download'])->name('loans.payments.receipt')->whereNumber(['loan', 'detail']);
+    Route::get('statements/{statement}', [AccountStatementController::class, 'download'])->name('statements.download')->whereNumber('statement');
+
+    // Facturas: descarga (dueño o equipo) y datos fiscales del cliente (el propio cliente o el equipo)
+    Route::get('invoices/{invoice}/{format}', [InvoiceController::class, 'download'])->name('invoices.download')->whereNumber('invoice');
+    Route::put('customers/{customer}/fiscal', [InvoiceController::class, 'updateFiscal'])->name('customers.fiscal')->whereNumber('customer');
+
+    // Quejas y aclaraciones del propio cliente (UNE)
+    Route::post('my/complaints', [ComplaintController::class, 'storeOwn'])->middleware('throttle:10,1')->name('my.complaints.store');
     Route::get('customers/{customer}/loans/{loan}/payments', [CustomerController::class, 'payments'])->name('loans.show.payments');
 });
 
@@ -83,6 +96,8 @@ Route::middleware(['auth', 'two-factor', 'role:'.implode('|', User::STAFF_ROLES)
     Route::post('loans/{id}/documents', [LoansController::class, 'documents'])->name('loans.documents.store')->where('id', '[0-9]+');
     Route::get('loans/{id}/documents/{documentId}', [LoansController::class, 'showDocument'])->name('loans.documents.show')->whereNumber(['id', 'documentId']);
     Route::delete('loans/{id}/documents/{documentId}', [LoansController::class, 'destroyDocument'])->name('loans.documents.destroy')->whereNumber(['id', 'documentId']);
+    Route::post('loans/{id}/documents/pdf', [LoansController::class, 'convertPdfs'])->name('loans.documents.pdf')->whereNumber('id');
+    Route::get('loans/{id}/expediente', [ExpedienteController::class, 'download'])->middleware('role:'.implode('|', User::APPROVER_ROLES))->name('loans.expediente.download')->whereNumber('id');
     Route::get('loans/{id}/plan-funerario', [LoansController::class, 'planFunerario'])->name('loans.plan-funerario')->where('id', '[0-9]+');
     Route::post('loans/{id}/account/invitation', [LoansController::class, 'inviteAccount'])->name('loans.account.invitation')->where('id', '[0-9]+');
     Route::get('loans/history', [LoansController::class, 'history'])->name('loans.history');
@@ -108,6 +123,32 @@ Route::middleware(['auth', 'two-factor', 'role:'.implode('|', User::STAFF_ROLES)
     Route::get('statistics/payments', [StatisticsController::class, 'payments'])->name('statistics.payments');
     Route::get('reports', [ReportController::class, 'index'])->middleware('role:'.implode('|', User::APPROVER_ROLES))->name('reports.index');
     Route::get('reports/aging/export', [ReportController::class, 'exportAging'])->middleware('role:'.implode('|', User::APPROVER_ROLES))->name('reports.aging.export');
+    Route::get('reports/credit-bureau/export', [ReportController::class, 'exportCreditReport'])->middleware('role:'.implode('|', User::APPROVER_ROLES))->name('reports.credit-bureau.export');
+
+    // Quejas y aclaraciones (UNE): todo el equipo registra; responde Gerente, Administrador u Oficial de cumplimiento
+    Route::get('complaints', [ComplaintController::class, 'index'])->name('complaints.index');
+    Route::post('complaints', [ComplaintController::class, 'store'])->name('complaints.store');
+    Route::post('complaints/{complaint}/respond', [ComplaintController::class, 'respond'])
+        ->middleware('role:'.implode('|', [...User::APPROVER_ROLES, 'Oficial de cumplimiento']))->name('complaints.respond')->whereNumber('complaint');
+    Route::get('complaints/export', [ComplaintController::class, 'export'])
+        ->middleware('role:'.implode('|', [...User::APPROVER_ROLES, 'Oficial de cumplimiento']))->name('complaints.export');
+
+    // PLD: cualquiera del equipo puede reportar una operación interna preocupante; lo demás es del oficial
+    Route::post('loans/{id}/pld-alerts', [PldController::class, 'storeInternal'])->name('pld.alerts.internal')->whereNumber('id');
+    Route::middleware('role:'.implode('|', User::COMPLIANCE_ROLES))->prefix('pld')->name('pld.')->group(function () {
+        Route::get('/', [PldController::class, 'index'])->name('index');
+        Route::post('matches/{match}/resolve', [PldController::class, 'resolveMatch'])->name('matches.resolve')->whereNumber('match');
+        Route::post('alerts/{alert}/resolve', [PldController::class, 'resolveAlert'])->name('alerts.resolve')->whereNumber('alert');
+        Route::post('lists/refresh', [PldController::class, 'refreshLists'])->name('lists.refresh');
+        Route::post('lists/uif', [PldController::class, 'uploadUif'])->name('lists.uif');
+        Route::get('alerts/export', [PldController::class, 'exportAlerts'])->name('alerts.export');
+    });
+
+    Route::middleware('role:'.implode('|', User::APPROVER_ROLES))->prefix('invoices')->name('invoices.')->group(function () {
+        Route::get('/', [InvoiceController::class, 'index'])->name('index');
+        Route::post('process', [InvoiceController::class, 'process'])->name('process');
+        Route::post('{invoice}/retry', [InvoiceController::class, 'retry'])->name('retry')->whereNumber('invoice');
+    });
 
     Route::middleware('role:'.implode('|', User::APPROVER_ROLES))->prefix('cash')->name('cash.')->group(function () {
         Route::get('/', [CashController::class, 'index'])->name('index');

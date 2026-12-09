@@ -24,6 +24,9 @@ class CollectionController extends Controller
         if (! $loan->approved_at || $loan->reject_at) {
             return JsonResponse::error('Solo se registran gestiones de cobranza en préstamos aprobados.', 422);
         }
+        if ($loan->hasOpenClarification()) {
+            return JsonResponse::error('El cliente tiene una aclaración abierta en la UNE: no se hace cobranza hasta que se responda.', 422);
+        }
 
         $isPromise = $request->input('outcome') === 'promesa';
         $data = $request->validate([

@@ -51,7 +51,7 @@ class LoanDocumentsTest extends TestCase
     /** Texto de todos los encabezados del documento (el RECA vive ahí). */
     private function header(Loan $loan, string $type): string
     {
-        $path = "loans/{$loan->id}/generated/{$type}.docx";
+        $path = $loan->documentations()->where('type', $type)->value('path');
         $tmp = tempnam(sys_get_temp_dir(), 'dx');
         file_put_contents($tmp, Storage::disk('local')->get($path));
         $zip = new ZipArchive;
@@ -72,7 +72,7 @@ class LoanDocumentsTest extends TestCase
 
     private function readDocx(Loan $loan, string $type, string $part, bool $plain): string
     {
-        $path = "loans/{$loan->id}/generated/{$type}.docx";
+        $path = $loan->documentations()->where('type', $type)->value('path');
         Storage::disk('local')->assertExists($path);
 
         $tmp = tempnam(sys_get_temp_dir(), 'dx');

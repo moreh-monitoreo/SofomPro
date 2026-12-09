@@ -321,10 +321,30 @@ class RequestCreditFlowTest extends TestCase
             'seniority_working' => 3,
             'monthly_income' => 12000,
             'monthly_expenses' => 7500,
+            'is_pep' => '0',
         ])->assertCreated();
 
         $this->assertEquals(7500, Customer::find($data['id'])->employment->monthly_expenses);
         $this->assertSame('Ninguna de las anteriores', Customer::find($data['id'])->employment->pld_activity);
+        $this->assertFalse(Customer::find($data['id'])->is_pep);
+    }
+
+    public function test_the_applicant_declares_whether_they_are_politically_exposed(): void
+    {
+        $data = $this->startRequest();
+        $employment = [
+            'type' => 'Empleado formal', 'area' => 'Servicios', 'main_activity' => 'Ventas o atención al cliente',
+            'pld_activity' => 'Ninguna de las anteriores', 'seniority_working' => 3, 'monthly_income' => 12000, 'monthly_expenses' => 7500,
+        ];
+        $url = "/request-credit/customer/{$data['id']}/employment";
+
+        $this->postJson($url, $employment)->assertStatus(422)->assertJsonValidationErrors('is_pep');
+        $this->postJson($url, $employment + ['is_pep' => '1'])->assertStatus(422)->assertJsonValidationErrors('pep_details');
+        $this->postJson($url, $employment + ['is_pep' => '1', 'pep_details' => 'Mi hermano es regidor municipal'])->assertCreated();
+
+        $customer = Customer::find($data['id']);
+        $this->assertTrue($customer->is_pep);
+        $this->assertSame('Mi hermano es regidor municipal', $customer->pep_details);
     }
 
     public function test_the_employment_catalogs_are_enforced(): void

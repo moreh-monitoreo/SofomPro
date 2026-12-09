@@ -156,7 +156,11 @@ class RequestCreditController extends Controller
             'monthly_income' => 'required|numeric|min:0',
             'monthly_expenses' => 'required|numeric|min:0',
             'other_income' => 'nullable|numeric|min:0',
+            'is_pep' => 'required|boolean',
+            'pep_details' => 'nullable|required_if:is_pep,1,true|string|max:500',
         ], [
+            'is_pep.required' => 'Indica si tú o un familiar cercano ocupa o ocupó un cargo público.',
+            'pep_details.required_if' => 'Indica quién ocupa el cargo público y cuál es.',
             'type.required' => 'Selecciona tu situación laboral.',
             'area.required' => 'Selecciona tu área de trabajo.',
             'main_activity.required' => 'Selecciona tu actividad principal.',
@@ -190,6 +194,9 @@ class RequestCreditController extends Controller
         ]);
 
         $customer->status_id = $status->id;
+        // Declaración de persona políticamente expuesta (PLD)
+        $customer->is_pep = $request->boolean('is_pep');
+        $customer->pep_details = $customer->is_pep ? $request->pep_details : null;
         $customer->save();
         $customer->status = $status;
 
@@ -353,6 +360,14 @@ class RequestCreditController extends Controller
         if (! $loan->submitted_at) {
             $loan->forceFill(['submitted_at' => now()])->save();
             AuditLogger::record('loan.submitted', $loan, $loan->id);
+        }
+
+        // PLD: cotejo contra listas y grado de riesgo al recibir la solicitud completa (no debe frenar al cliente)
+        try {
+            app(\App\Services\Pld\PldScreening::class)->screen($customer, $loan);
+            app(\App\Services\Pld\PldRisk::class)->evaluate($customer, $loan);
+        } catch (\Throwable $e) {
+            report($e);
         }
 
         return JsonResponse::success(['documents' => $saved], 'DOCUMENTS UPLOADED', 201);

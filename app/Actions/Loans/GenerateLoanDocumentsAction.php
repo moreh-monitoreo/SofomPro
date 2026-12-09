@@ -10,6 +10,7 @@ use DOMDocument;
 use DOMElement;
 use DOMXPath;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use RuntimeException;
 use ZipArchive;
 
@@ -198,7 +199,8 @@ class GenerateLoanDocumentsAction
         }
 
         // Se arma en un archivo temporal y luego se sube al disco de documentos (Firebase en producción)
-        $relative = "loans/{$loan->id}/generated/{$type}.docx";
+        // Nombre único por generación: una regeneración nunca sobrescribe el contrato anterior (queda como versión)
+        $relative = "loans/{$loan->id}/generated/{$type}-".now()->format('YmdHis').'-'.Str::lower(Str::random(6)).'.docx';
         $target = tempnam(sys_get_temp_dir(), 'doc');
         copy($source, $target);
 

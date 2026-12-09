@@ -57,6 +57,16 @@ class ProfileController extends Controller
 
         $user = $request->user();
 
+        // Los expedientes de crédito y la bitácora se conservan por el plazo legal: esas cuentas no se borran
+        $customer = \App\Models\Customer::where('user_id', $user->id)->first();
+        if ($customer?->hasRetainedRecords() || $user->isStaff()) {
+            return back()->withErrors([
+                'password' => $user->isStaff()
+                    ? 'Las cuentas del equipo no se borran; pide a un administrador que la desactive.'
+                    : 'Tu cuenta está ligada a un crédito cuyo expediente debemos conservar por ley, así que no se puede eliminar. Si quieres dejar de recibir comunicaciones, contáctanos.',
+            ]);
+        }
+
         Auth::logout();
 
         $user->delete();

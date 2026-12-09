@@ -27,6 +27,9 @@ class RunDailyTasksWhenDue
     {
         try {
             if ($this->daily->shouldTry()) {
+                // La respuesta ya se envió: que el límite de tiempo de una petición web no corte las tareas
+                @set_time_limit(0);
+                ignore_user_abort(true);
                 Artisan::call('loans:daily-tasks', ['--if-due' => true]);
             }
         } catch (\Throwable $e) {

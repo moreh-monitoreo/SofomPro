@@ -206,9 +206,19 @@ class PortfolioController extends Controller
             'pld_result' => $data['pld_result'],
         ]);
 
+        // Cotejo automático contra listas y grado de riesgo, además del que capturó el analista
+        $customer = $loan->customer;
+        $newMatches = $customer ? app(\App\Services\Pld\PldScreening::class)->screen($customer, $loan) : collect();
+        if ($customer) {
+            app(\App\Services\Pld\PldRisk::class)->evaluate($customer, $loan);
+        }
+
         $message = $data['pld_result'] === 'sin_coincidencias'
             ? 'Solicitud validada. Ya puede aprobarla un Gerente u otro Administrador.'
             : 'Se registró la validación con coincidencias en listas PLD: la solicitud no podrá aprobarse.';
+        if ($newMatches->isNotEmpty()) {
+            $message .= ' El cotejo automático encontró '.$newMatches->count().' posible(s) coincidencia(s) en listas: el oficial de cumplimiento debe revisarlas antes de aprobar.';
+        }
 
         return JsonResponse::success(['loan' => $loan->fresh('documentations'), 'missingDocuments' => $loan->missingDocuments()], $message);
     }
@@ -299,6 +309,13 @@ class PortfolioController extends Controller
             }
         } elseif ($previousStart !== $newStart->toDateString()) {
             $message .= ' El plan ya tiene pagos registrados, así que conserva sus fechas.';
+        }
+
+        // Factura de la comisión por apertura (si el cliente pidió factura); queda por timbrar
+        try {
+            app(\App\Services\Cfdi\Invoicing::class)->onDisbursement($loan->fresh('customer'));
+        } catch (\Throwable $e) {
+            report($e);
         }
 
         AuditLogger::record('loan.disbursed', $loan, $loan->id, after: array_filter([

@@ -156,6 +156,20 @@ class PaymentRegistrar
         // Una promesa de pago se da por cumplida en cuanto entra el pago (las incumplidas las revisa el comando diario)
         app(CollectionService::class)->resolvePromises($loan->id, markBroken: false);
 
+        // Reglas de PLD (operaciones relevantes e inusuales); nunca deben impedir registrar el pago
+        try {
+            app(\App\Services\Pld\PldMonitor::class)->onPayment($movement);
+        } catch (\Throwable $e) {
+            report($e);
+        }
+
+        // Factura de los intereses y comisiones del pago (queda por timbrar); tampoco debe impedir el pago
+        try {
+            app(\App\Services\Cfdi\Invoicing::class)->onPayment($movement);
+        } catch (\Throwable $e) {
+            report($e);
+        }
+
         return $movement;
     }
 
@@ -221,6 +235,12 @@ class PaymentRegistrar
 
             $this->syncLoan($payment->fresh(), now());
         });
+
+        try {
+            app(\App\Services\Cfdi\Invoicing::class)->onRevert($movement);
+        } catch (\Throwable $e) {
+            report($e);
+        }
     }
 
     /** Revierte el pago que cubrió una cuota. Las cuotas pagadas antes de registrar abonos se reabren directamente. */

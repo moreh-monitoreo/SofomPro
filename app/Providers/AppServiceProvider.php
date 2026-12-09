@@ -20,7 +20,10 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        // Proveedor de timbrado de CFDI según la configuración (FacturaCenter por defecto)
+        $this->app->bind(\App\Services\Cfdi\Pac::class, fn ($app) => config('promas.cfdi.pac') === 'facturapi'
+            ? $app->make(\App\Services\Cfdi\FacturapiPac::class)
+            : $app->make(\App\Services\Cfdi\FacturaCenterPac::class));
     }
 
     /**

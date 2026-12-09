@@ -18,6 +18,9 @@ import {
     Users,
     BarChart3,
     Wallet,
+    MessageSquareWarning,
+    ShieldAlert,
+    Receipt,
 } from 'lucide-vue-next';
 import { usePage } from '@inertiajs/vue3';
 import { hasAccess } from '@/lib/auth';
@@ -60,7 +63,7 @@ const page = usePage();
             </SidebarMenuItem>
         </SidebarMenu>
 
-        <template v-if="hasAccess(['Administrator', 'Advisor', 'Analista de crédito', 'Gerente', 'Gestor de cobranza'], page.props.auth.roles)">
+        <template v-if="hasAccess(['Administrator', 'Advisor', 'Analista de crédito', 'Gerente', 'Gestor de cobranza', 'Oficial de cumplimiento'], page.props.auth.roles)">
             <SidebarGroupLabel>Agente</SidebarGroupLabel>
             <SidebarMenu>
                 <SidebarMenuItem>
@@ -80,6 +83,18 @@ const page = usePage();
                         <a :href="route('portfolio.overdue')">
                             <AlertTriangle />
                             <span>Cartera vencida</span>
+                        </a>
+                    </SidebarMenuButton>
+                    <SidebarMenuButton as-child>
+                        <a :href="route('complaints.index')">
+                            <MessageSquareWarning />
+                            <span>Quejas UNE</span>
+                        </a>
+                    </SidebarMenuButton>
+                    <SidebarMenuButton v-if="hasAccess(['Administrator', 'Oficial de cumplimiento'], page.props.auth.roles)" as-child>
+                        <a :href="route('pld.index')">
+                            <ShieldAlert />
+                            <span>Cumplimiento PLD</span>
                         </a>
                     </SidebarMenuButton>
                     <SidebarMenuButton as-child>
@@ -111,6 +126,12 @@ const page = usePage();
                         <a :href="route('reports.index')">
                             <BarChart3 />
                             <span>Reportes</span>
+                        </a>
+                    </SidebarMenuButton>
+                    <SidebarMenuButton v-if="hasAccess(['Administrator', 'Gerente'], page.props.auth.roles)" as-child>
+                        <a :href="route('invoices.index')">
+                            <Receipt />
+                            <span>Facturación</span>
                         </a>
                     </SidebarMenuButton>
                     <SidebarMenuButton v-if="hasAccess(['Administrator', 'Gerente'], page.props.auth.roles)" as-child>

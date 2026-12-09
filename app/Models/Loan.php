@@ -11,7 +11,7 @@ class Loan extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['type', 'policy_folio', 'folio', 'customer_id', 'amount', 'purpose', 'purpose_description', 'term', 'score', 'approved_at', 'reject_at', 'start_at', 'paid_at', 'validation_started_at', 'disbursed_at', 'requested_amount', 'requested_term', 'approved_by', 'reject_reason', 'submitted_at', 'bureau_folio', 'bureau_result', 'pld_result', 'pld_evidence_path', 'validated_at', 'validated_by', 'disbursement_method', 'disbursement_reference', 'disbursed_by', 'disbursed_amount', 'disbursement_clabe', 'disbursement_receipt_path', 'bureau_score', 'policy_result', 'policy_override_reason', 'collector_id'];
+    protected $fillable = ['type', 'policy_folio', 'folio', 'customer_id', 'amount', 'purpose', 'purpose_description', 'term', 'score', 'approved_at', 'reject_at', 'start_at', 'paid_at', 'validation_started_at', 'disbursed_at', 'requested_amount', 'requested_term', 'approved_by', 'reject_reason', 'submitted_at', 'bureau_folio', 'bureau_result', 'pld_result', 'pld_evidence_path', 'validated_at', 'validated_by', 'disbursement_method', 'disbursement_reference', 'disbursed_by', 'disbursed_amount', 'disbursement_clabe', 'disbursement_receipt_path', 'bureau_score', 'policy_result', 'policy_override_reason', 'collector_id', 'pld_review_note', 'pld_reviewed_by'];
 
     public const STAGES = [
         'incomplete' => 'Incompleta',
@@ -143,6 +143,43 @@ class Loan extends Model
     public function customer()
     {
         return $this->belongsTo(Customer::class);
+    }
+
+    public function statements()
+    {
+        return $this->hasMany(AccountStatement::class);
+    }
+
+    public function creditSnapshots()
+    {
+        return $this->hasMany(CreditReportSnapshot::class);
+    }
+
+    public function complaints()
+    {
+        return $this->hasMany(Complaint::class);
+    }
+
+    /** Con una aclaración abierta no se hace cobranza ni se mandan recordatorios sobre el crédito. */
+    public function hasOpenClarification(): bool
+    {
+        return $this->complaints()->where('type', 'aclaracion')->where('status', 'abierta')->exists();
+    }
+
+    /** Sellos del expediente (el primero se pone al aprobar). */
+    public function seals()
+    {
+        return $this->hasMany(LoanSeal::class);
+    }
+
+    protected static function booted(): void
+    {
+        // El expediente se conserva por el plazo legal: no se borra un préstamo con solicitud enviada o resuelta
+        static::deleting(function (Loan $loan) {
+            if (app(\App\Services\Expediente::class)->mustRetain($loan)) {
+                throw new \LogicException('El expediente de este préstamo debe conservarse por el plazo legal; no se puede borrar.');
+            }
+        });
     }
 
     /** Gestor de cobranza asignado. */

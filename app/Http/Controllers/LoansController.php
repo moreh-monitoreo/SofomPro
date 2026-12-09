@@ -11,6 +11,10 @@ use App\Models\Loan;
 use App\Models\LoanProduct;
 use App\Services\AuditLogger;
 use App\Services\CreditPolicy;
+use App\Services\Documents\ContractPdfs;
+use App\Services\Expediente;
+use App\Services\Pld\PldRisk;
+use App\Services\Pld\PldScreening;
 use App\Services\LoanPortfolio;
 use App\Models\User;
 use Carbon\Carbon;
@@ -18,6 +22,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use App\Actions\Global\Files\UploadFileAction;
 use InvalidArgumentException;
@@ -67,6 +72,20 @@ class LoansController extends Controller
                 'customer_clabe' => $loan->customer?->clabe,
             ],
             'pldResults' => Loan::PLD_RESULTS,
+            'expediente' => $this->expedienteInfo($loan),
+            'pld' => [
+                'risk_level' => $loan->customer?->risk_level,
+                'risk_factors' => $loan->customer?->risk_factors ?? [],
+                'is_pep' => $loan->customer?->is_pep,
+                'pep_details' => $loan->customer?->pep_details,
+                'matches_pending' => $loan->customer ? \App\Models\PldMatch::where('customer_id', $loan->customer_id)->where('status', 'pendiente')->count() : 0,
+                'matches_confirmed' => $loan->customer ? \App\Models\PldMatch::where('customer_id', $loan->customer_id)->where('status', 'confirmada')->count() : 0,
+                'extra_documents' => $loan->customer?->risk_level === 'alto' ? app(PldRisk::class)->extraDocuments('alto') : [],
+                'review_note' => $loan->pld_review_note,
+                'is_compliance' => $user->hasAnyRole(User::COMPLIANCE_ROLES),
+            ],
+            'openClarification' => $loan->hasOpenClarification(),
+            'contracts' => app(ContractPdfs::class)->status($loan),
             'can' => [
                 'validate' => $user->hasAnyRole(User::VALIDATOR_ROLES),
                 'approve' => $user->hasAnyRole(User::APPROVER_ROLES) && $loan->validated_by !== $user->id,
@@ -74,6 +93,63 @@ class LoansController extends Controller
                 'disburse' => $user->hasAnyRole(User::APPROVER_ROLES),
             ],
         ]);
+    }
+
+    /** Convierte a PDF (no editable) los documentos de Word elegidos, o todos los del préstamo. */
+    public function convertPdfs(Request $request, $id, ContractPdfs $pdfs)
+    {
+        $loan = Loan::findOrFail($id);
+        $data = $request->validate([
+            'ids' => 'nullable|array',
+            'ids.*' => 'integer',
+        ]);
+
+        $ids = $data['ids'] ?? null;
+        if ($ids !== null && ! $ids) {
+            return new JsonResponse(['message' => 'Selecciona al menos un documento.'], 422);
+        }
+        if ($pdfs->convertible($loan)->isEmpty()) {
+            return new JsonResponse(['message' => 'Este préstamo no tiene documentos de Word para convertir.'], 422);
+        }
+
+        $result = $pdfs->convert($loan, $ids);
+        $count = count($result['converted']);
+        $message = $count === 1 ? 'Se generó 1 PDF.' : "Se generaron {$count} PDF.";
+        if ($result['failed']) {
+            $message .= ' No se pudieron convertir: '.collect($result['failed'])->pluck('name')->implode(', ').'.';
+        }
+
+        return new JsonResponse([
+            'message' => $message,
+            'contracts' => $pdfs->status($loan),
+            'documentations' => $loan->documentations()->get(),
+            'failed' => $result['failed'],
+        ], $count ? 200 : 422);
+    }
+
+    /** Estado de conservación del expediente para la ficha del préstamo. */
+    private function expedienteInfo(Loan $loan): array
+    {
+        $expediente = app(Expediente::class);
+        $seals = $loan->seals()->orderBy('sequence')->get(['sequence', 'reason', 'manifest_sha256', 'created_at']);
+        $problems = $loan->documentations->whereIn('integrity_status', ['altered', 'missing'])
+            ->map(fn ($d) => ['id' => $d->id, 'name' => $d->name, 'status' => $d->integrity_status])->values();
+
+        return [
+            'sealed' => $seals->isNotEmpty(),
+            'sealed_at' => $seals->first()?->created_at?->toIso8601String(),
+            'seals' => $seals->count(),
+            'last_seal' => $seals->last() ? [
+                'reason' => $seals->last()->reason,
+                'at' => $seals->last()->created_at->toIso8601String(),
+                'hash' => substr($seals->last()->manifest_sha256, 0, 16),
+            ] : null,
+            'chain_ok' => $seals->isEmpty() || $expediente->chainIsValid($loan),
+            'retention_until' => $expediente->retentionUntil($loan)?->toDateString(),
+            'versions' => \App\Models\DocumentVersion::where('loan_id', $loan->id)->count(),
+            'problems' => $problems,
+            'can_download' => request()->user()?->hasAnyRole(User::APPROVER_ROLES) ?? false,
+        ];
     }
 
     /** Cuenta de acceso del cliente: solo el correo; la contraseña nunca se muestra ni se guarda de forma recuperable. */
@@ -112,6 +188,7 @@ class LoansController extends Controller
             'status' => 'required|in:accepted,rejected',
             'reason' => 'nullable|string|max:500',
             'policy_override_reason' => 'nullable|string|max:500',
+            'pld_review_note' => 'nullable|string|max:1000',
         ]);
 
         $loan = Loan::with('customer')->findOrFail($id);
@@ -146,6 +223,32 @@ class LoansController extends Controller
         }
         if ($missing = $loan->missingDocuments()) {
             return new JsonResponse(['message' => 'Faltan documentos obligatorios en el expediente: '.implode(', ', $missing).'.', 'missing' => $missing], 422);
+        }
+
+        // PLD: sin coincidencias en listas pendientes o confirmadas; con riesgo alto, debida diligencia reforzada
+        $blocking = app(PldScreening::class)->blocking($loan->customer);
+        if ($blocking->isNotEmpty()) {
+            $confirmed = $blocking->where('status', 'confirmada')->isNotEmpty();
+
+            return new JsonResponse(['message' => $confirmed
+                ? 'El cliente tiene una coincidencia confirmada en listas de personas bloqueadas o sancionadas: la solicitud no se puede aprobar.'
+                : 'El cliente tiene '.$blocking->count().' posible(s) coincidencia(s) en listas por revisar: el oficial de cumplimiento debe resolverlas antes de aprobar.'], 422);
+        }
+        $risk = app(PldRisk::class)->evaluate($loan->customer, $loan);
+        $pldNote = trim((string) $request->input('pld_review_note', ''));
+        if ($risk['level'] === 'alto') {
+            $types = $loan->documentations()->pluck('type')->map(fn ($t) => mb_strtolower(trim((string) $t)))->all();
+            $extra = array_values(array_filter(app(PldRisk::class)->extraDocuments('alto'), fn ($d) => ! in_array(mb_strtolower($d), $types, true)));
+            if ($extra) {
+                return new JsonResponse(['message' => 'Cliente de riesgo alto: faltan documentos de debida diligencia reforzada: '.implode(', ', $extra).'.', 'missing' => $extra], 422);
+            }
+            if (mb_strlen($pldNote) < 20) {
+                return new JsonResponse([
+                    'message' => 'Cliente de riesgo alto ('.implode('; ', $risk['factors']).'). Para aprobar, describe la debida diligencia reforzada realizada (mínimo 20 caracteres).',
+                    'pld_high_risk' => true,
+                    'risk' => $risk,
+                ], 422);
+            }
         }
 
         // Condiciones aprobadas: por defecto las solicitadas; el equipo puede aprobar otro monto o plazo dentro de los límites del producto
@@ -190,11 +293,13 @@ class LoansController extends Controller
         }
 
         try {
-            DB::transaction(function () use ($loan, $createAccount, $generateDocuments, $createPlan, $adjustments, $user, $policy, $overrideReason) {
+            DB::transaction(function () use ($loan, $createAccount, $generateDocuments, $createPlan, $adjustments, $user, $policy, $overrideReason, $risk, $pldNote) {
                 $loan->update([
                     'approved_at' => now(),
                     'policy_result' => $policy,
                     'policy_override_reason' => $policy['passes'] ? null : $overrideReason,
+                    'pld_review_note' => $risk['level'] === 'alto' ? $pldNote : null,
+                    'pld_reviewed_by' => $risk['level'] === 'alto' ? $user->id : null,
                     'start_at' => Carbon::now()->addMonth()->firstOfMonth(),
                     'approved_by' => $user->id,
                     // Lo que pidió el cliente se conserva aunque se apruebe otra cosa
@@ -214,6 +319,14 @@ class LoansController extends Controller
                 AuditLogger::record('loan.conditions_changed', $loan, $loan->id, before: $before, after: $after);
             }
             AuditLogger::record('loan.plan_saved', $loan->fresh('payment')->payment, $loan->id, after: $after);
+
+            // Expediente sellado con lo aprobado: desde aquí nada se borra y cada cambio agrega un sello nuevo
+            try {
+                app(Expediente::class)->seal($loan->fresh(), 'Aprobación del crédito', $user->id);
+            } catch (\Throwable $e) {
+                // El sellado pendiente lo completa la verificación diaria; la aprobación no se pierde
+                report($e);
+            }
 
             // La invitación va fuera de la transacción: si el correo falla, la aprobación no se pierde
             try {
@@ -257,6 +370,11 @@ class LoansController extends Controller
             'isAdmin' => $user->hasRole('Administrator'),
             'canGeneratePlan' => $user->hasAnyRole(User::APPROVER_ROLES),
             'message' => session('message'),
+            'fiscal' => $loan->customer ? [
+                'customer' => $loan->customer->only(['id', 'rfc', 'wants_invoice', 'tax_name', 'tax_regime', 'tax_zip', 'cfdi_use']),
+                'regimes' => \App\Models\Invoice::REGIMES,
+                'uses' => \App\Models\Invoice::USES,
+            ] : null,
             'collection' => [
                 'actions' => $loan->collectionActions()->with('user:id,name')->latest('id')->get()->map(fn ($a) => CollectionController::present($a)),
                 'collector' => $loan->collector?->only('id', 'name'),
@@ -346,7 +464,8 @@ class LoansController extends Controller
         $documentsType = $request->documentstype;
 
         foreach ($request->documents as $index => $document) {
-            $name = $document->getClientOriginalName();
+            // Prefijo único: dos archivos con el mismo nombre nunca se sobrescriben
+            $name = now()->format('YmdHis').'-'.Str::lower(Str::random(6)).'-'.Str::slug(pathinfo($document->getClientOriginalName(), PATHINFO_FILENAME)).'.'.$document->getClientOriginalExtension();
             $path = (new UploadFileAction)->execute($document, "loans/{$loan->id}/uploads", $name);
 
             $document = $loan->documentations()->create([
@@ -378,8 +497,13 @@ class LoansController extends Controller
             return new JsonResponse(['message' => 'El préstamo ya fue aprobado: sus documentos no se pueden eliminar. Sube una versión nueva si necesitas reemplazarlo.'], 422);
         }
 
+        // Primero el registro: si el expediente está sellado el modelo lo impide y el archivo no se toca
+        try {
+            $document->delete();
+        } catch (\LogicException $e) {
+            return new JsonResponse(['message' => $e->getMessage()], 422);
+        }
         Storage::disk(config('filesystems.documents'))->delete($document->path);
-        $document->delete();
         AuditLogger::record('document.deleted', $document, $loan->id, note: $document->name);
 
         return new JsonResponse(['message' => 'Documento eliminado correctamente', 'missingDocuments' => $loan->missingDocuments()]);

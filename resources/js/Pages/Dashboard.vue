@@ -3,15 +3,45 @@ import { Badge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/Components/ui/card';
 import DashboardLayout from '@/Layouts/DashboardLayout.vue';
+import FiscalDataForm from '@/Components/loans/FiscalDataForm.vue';
 import { currency } from '@/lib/formaters';
 import { Head, router } from '@inertiajs/vue3';
+import axios from 'axios';
+import { ref } from 'vue';
 import { useToast } from 'vue-toastification';
 
 const props = defineProps({
     loans: { type: Array, default: () => [] },
     staff: { type: Object, default: null },
     message: { type: String, default: null },
+    complaints: { type: Array, default: () => [] },
+    complaintTypes: { type: Object, default: () => ({}) },
+    une: { type: Object, default: null },
+    fiscal: { type: Object, default: null },
 });
+
+// ---- Aclaraciones y quejas (UNE) ---------------------------------------------------------
+const myComplaints = ref([...props.complaints]);
+const complaint = ref({ type: 'aclaracion', loan_id: props.loans[0]?.id ?? null, description: '', amount_claimed: '' });
+const complaintError = ref('');
+const sendingComplaint = ref(false);
+
+async function sendComplaint() {
+    complaintError.value = '';
+    sendingComplaint.value = true;
+    try {
+        const { data } = await axios.post(route('my.complaints.store'), { ...complaint.value, amount_claimed: complaint.value.amount_claimed || null });
+        myComplaints.value.unshift(data.data);
+        complaint.value.description = '';
+        complaint.value.amount_claimed = '';
+        toast.success(data.message, { timeout: 10000 });
+    } catch (error) {
+        const errors = error.response?.data?.errors;
+        complaintError.value = errors ? Object.values(errors)[0][0] : error.response?.data?.message || 'No se pudo enviar.';
+    } finally {
+        sendingComplaint.value = false;
+    }
+}
 
 const toast = useToast();
 if (props.message) {
@@ -146,8 +176,88 @@ const goToPayments = (loan) => router.visit(route('loans.show.payments', { custo
 
                                 <Button class="mt-5 w-full" @click="goToPayments(loan)">Ver pagos y recibos</Button>
                             </template>
+
+                            <div v-if="loan.statements?.length" class="mt-4 border-t border-gray-100 pt-3">
+                                <p class="text-xs uppercase tracking-wide text-gray-500">Estados de cuenta</p>
+                                <ul class="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                                    <li v-for="s in loan.statements" :key="s.id">
+                                        <a :href="route('statements.download', s.id)" class="text-blue-600 underline">{{ s.label }}</a>
+                                    </li>
+                                </ul>
+                            </div>
                         </article>
                     </div>
+                </CardContent>
+            </Card>
+
+            <Card v-if="!staff && fiscal && loans.length" class="mt-2">
+                <CardHeader class="flex flex-col p-4">
+                    <CardTitle class="text-xl">Facturación</CardTitle>
+                    <CardDescription>Si necesitas factura de los intereses y comisiones que pagas, captura tus datos como aparecen en tu constancia de situación fiscal.</CardDescription>
+                </CardHeader>
+                <CardContent class="space-y-4 p-4 pt-0">
+                    <FiscalDataForm :customer="fiscal.customer" :regimes="fiscal.regimes" :uses="fiscal.uses" compact />
+                    <ul v-if="fiscal.invoices.length" class="divide-y divide-gray-100 rounded-lg border border-gray-200 text-sm">
+                        <li v-for="i in fiscal.invoices" :key="i.id" class="flex items-center justify-between px-3 py-2">
+                            <span>{{ i.date }} · $ {{ currency(i.total) }}</span>
+                            <span class="space-x-3">
+                                <a v-if="i.has_pdf" :href="route('invoices.download', [i.id, 'pdf'])" class="text-blue-600 underline">PDF</a>
+                                <a v-if="i.has_xml" :href="route('invoices.download', [i.id, 'xml'])" class="text-blue-600 underline">XML</a>
+                            </span>
+                        </li>
+                    </ul>
+                </CardContent>
+            </Card>
+
+            <Card v-if="!staff" class="mt-2">
+                <CardHeader class="flex flex-col p-4">
+                    <CardTitle class="text-xl">Aclaraciones y quejas</CardTitle>
+                    <CardDescription>
+                        Si no estás de acuerdo con un cargo o tienes un problema con tu crédito, escríbenos. Te damos un folio y te respondemos por escrito.
+                        <template v-if="une?.phone || une?.email"> También puedes contactar a nuestra Unidad Especializada: {{ [une.phone, une.email].filter(Boolean).join(' · ') }} ({{ une.schedule }}).</template>
+                    </CardDescription>
+                </CardHeader>
+                <CardContent class="space-y-4 p-4 pt-0">
+                    <form class="grid gap-3 md:grid-cols-3" @submit.prevent="sendComplaint">
+                        <div>
+                            <label for="c-type" class="mb-1 block text-sm font-medium text-gray-700">Tipo</label>
+                            <select id="c-type" v-model="complaint.type" class="w-full rounded-lg border border-gray-300 p-2 text-sm">
+                                <option v-for="(label, value) in complaintTypes" :key="value" :value="value">{{ label }}</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="c-loan" class="mb-1 block text-sm font-medium text-gray-700">Crédito</label>
+                            <select id="c-loan" v-model="complaint.loan_id" class="w-full rounded-lg border border-gray-300 p-2 text-sm">
+                                <option :value="null">General / no aplica</option>
+                                <option v-for="loan in loans" :key="loan.id" :value="loan.id">{{ loan.folio }}</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="c-amount" class="mb-1 block text-sm font-medium text-gray-700">Monto en desacuerdo (opcional)</label>
+                            <input id="c-amount" v-model="complaint.amount_claimed" type="number" min="0" step="0.01" class="w-full rounded-lg border border-gray-300 p-2 text-sm" />
+                        </div>
+                        <div class="md:col-span-3">
+                            <label for="c-desc" class="mb-1 block text-sm font-medium text-gray-700">¿Qué pasó?</label>
+                            <textarea id="c-desc" v-model="complaint.description" rows="3" maxlength="5000" class="w-full rounded-lg border border-gray-300 p-2 text-sm"></textarea>
+                            <p v-if="complaintError" class="mt-1 text-sm text-red-600">{{ complaintError }}</p>
+                        </div>
+                        <div class="md:col-span-3 flex justify-end">
+                            <Button type="submit" :disabled="sendingComplaint">Enviar</Button>
+                        </div>
+                    </form>
+
+                    <ul v-if="myComplaints.length" class="space-y-2">
+                        <li v-for="c in myComplaints" :key="c.id" class="rounded-lg border border-gray-200 p-3 text-sm">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <span class="font-semibold text-gray-900">{{ c.folio }} · {{ complaintTypes[c.type] ?? c.type }}</span>
+                                <Badge :class="c.status === 'abierta' ? 'bg-yellow-100 text-yellow-900 hover:bg-yellow-100' : 'bg-green-100 text-green-800 hover:bg-green-100'">
+                                    {{ c.status === 'abierta' ? `En proceso · respuesta a más tardar el ${longDate(c.due_at)}` : 'Respondida' }}
+                                </Badge>
+                            </div>
+                            <p class="mt-1 text-gray-700">{{ c.description }}</p>
+                            <p v-if="c.response" class="mt-2 rounded bg-gray-50 p-2 text-gray-800"><span class="font-medium">Respuesta:</span> {{ c.response }}</p>
+                        </li>
+                    </ul>
                 </CardContent>
             </Card>
         </div>

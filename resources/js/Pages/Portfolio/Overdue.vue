@@ -155,6 +155,7 @@ async function assign() {
                                     <td class="px-4 py-3">{{ row.oldest_due_date }}</td>
                                     <td class="px-4 py-3">{{ row.collector?.name ?? '—' }}</td>
                                     <td class="px-4 py-3 text-xs">
+                                        <span v-if="row.in_clarification" class="mb-1 block rounded bg-purple-100 px-1.5 py-0.5 font-semibold text-purple-800">En aclaración (UNE): sin cobranza</span>
                                         <span v-if="row.promise" class="block font-medium text-blue-700">Promete $ {{ currency(row.promise.amount) }} el {{ shortDate(row.promise.date) }}</span>
                                         <span v-if="row.last_action" class="block text-gray-600">{{ shortDate(row.last_action.date) }}: {{ outcomes[row.last_action.outcome] ?? row.last_action.outcome }}</span>
                                         <span v-if="!row.promise && !row.last_action" class="text-orange-700">Sin gestiones</span>

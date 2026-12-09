@@ -1,0 +1,215 @@
+<script setup>
+import DashboardLayout from '@/Layouts/DashboardLayout.vue';
+import { Head, router } from '@inertiajs/vue3';
+import axios from 'axios';
+import Swal from 'sweetalert2';
+import { reactive, ref } from 'vue';
+import { useToast } from 'vue-toastification';
+
+const props = defineProps({
+    matches: { type: Array, required: true },
+    alerts: { type: Array, required: true },
+    highRisk: { type: Array, required: true },
+    lists: { type: Array, required: true },
+    alertTypes: { type: Object, required: true },
+    config: { type: Object, required: true },
+});
+
+const toast = useToast();
+const money = (v) => (v === null || v === undefined ? '—' : Number(v).toLocaleString('es-MX', { style: 'currency', currency: 'MXN' }));
+const dateTime = (v) => (v ? new Date(v).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' }) : 'Nunca');
+const sourceLabel = Object.fromEntries(props.lists.map((l) => [l.source, l.label]));
+const onLabel = { nombre: 'nombre', rfc: 'RFC', curp: 'CURP' };
+
+async function decide(url, status, title, confirmText) {
+    const result = await Swal.fire({
+        title,
+        input: 'textarea',
+        inputPlaceholder: 'Fundamento (mínimo 10 caracteres)',
+        inputValidator: (v) => (!v || v.trim().length < 10 ? 'Escribe el fundamento (mínimo 10 caracteres).' : undefined),
+        showCancelButton: true,
+        cancelButtonText: 'Cancelar',
+        confirmButtonText: confirmText,
+    });
+    if (!result.isConfirmed) return;
+    try {
+        const { data } = await axios.post(url, { status, note: result.value.trim() });
+        toast.success(data.message, { timeout: 8000 });
+        router.reload({ preserveScroll: true });
+    } catch (error) {
+        const list = error.response?.data?.errors;
+        toast.error(list ? Object.values(list)[0][0] : error.response?.data?.message || 'No se pudo guardar.');
+    }
+}
+
+const refreshing = ref(false);
+async function refreshLists() {
+    refreshing.value = true;
+    try {
+        const { data } = await axios.post(route('pld.lists.refresh'));
+        toast.success(data.message, { timeout: 10000 });
+        router.reload({ preserveScroll: true });
+    } catch (error) {
+        toast.error(error.response?.data?.message || 'No se pudieron actualizar las listas.');
+    } finally {
+        refreshing.value = false;
+    }
+}
+
+const uifFile = ref(null);
+const uploading = ref(false);
+async function uploadUif() {
+    if (!uifFile.value) return;
+    uploading.value = true;
+    try {
+        const form = new FormData();
+        form.append('file', uifFile.value);
+        const { data } = await axios.post(route('pld.lists.uif'), form);
+        toast.success(data.message, { timeout: 10000 });
+        uifFile.value = null;
+        router.reload({ preserveScroll: true });
+    } catch (error) {
+        const list = error.response?.data?.errors;
+        toast.error(list ? Object.values(list)[0][0] : error.response?.data?.message || 'No se pudo cargar la lista.');
+    } finally {
+        uploading.value = false;
+    }
+}
+
+const exportForm = reactive({ from: '', to: '', type: '' });
+</script>
+
+<template>
+    <Head title="Cumplimiento PLD" />
+
+    <DashboardLayout>
+        <div class="flex flex-1 flex-col gap-6 p-4 pt-0">
+            <div class="mt-5">
+                <h1 class="text-2xl font-bold text-gray-900">Prevención de lavado de dinero</h1>
+                <p class="mt-1 text-sm text-gray-600">
+                    Coincidencias en listas, alertas por dictaminar y clientes de riesgo alto. La información de esta pantalla es confidencial:
+                    no se comenta con el cliente.
+                </p>
+            </div>
+
+            <!-- Listas -->
+            <section class="rounded-lg border border-gray-200 bg-white p-5">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <h2 class="text-lg font-semibold text-gray-900">Listas</h2>
+                    <button type="button" :disabled="refreshing" class="rounded-lg bg-gray-700 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800 disabled:opacity-60" @click="refreshLists">
+                        {{ refreshing ? 'Actualizando…' : 'Actualizar OFAC y ONU ahora' }}
+                    </button>
+                </div>
+                <table class="mt-3 w-full text-left text-sm">
+                    <thead class="text-xs uppercase text-gray-500">
+                        <tr><th class="py-2 pr-4">Lista</th><th class="py-2 pr-4 text-right">Personas</th><th class="py-2 pr-4">Última carga</th><th class="py-2">Estado</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr v-for="l in lists" :key="l.source" class="border-t border-gray-100">
+                            <td class="py-2 pr-4 font-medium">{{ l.label }}</td>
+                            <td class="py-2 pr-4 text-right">{{ l.entries.toLocaleString('es-MX') }}</td>
+                            <td class="py-2 pr-4">{{ dateTime(l.last_ok) }}</td>
+                            <td class="py-2">
+                                <span v-if="l.last_error" class="text-red-700">Error en la última carga: {{ l.last_error }}</span>
+                                <span v-else-if="!l.entries" class="text-orange-700">Sin cargar</span>
+                                <span v-else class="text-green-700">Al día</span>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+                <form class="mt-4 flex flex-wrap items-end gap-3" @submit.prevent="uploadUif">
+                    <div>
+                        <label for="uif-file" class="mb-1 block text-sm font-medium text-gray-700">Cargar Lista de Personas Bloqueadas (CSV)</label>
+                        <input id="uif-file" type="file" accept=".csv,.txt" class="text-sm" @change="uifFile = $event.target.files[0] ?? null" />
+                    </div>
+                    <button type="submit" :disabled="!uifFile || uploading" class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium hover:bg-gray-50 disabled:opacity-50">Cargar</button>
+                    <p class="w-full text-xs text-gray-500">Columnas: nombre (obligatoria), rfc, curp, fecha_nacimiento, alias (separados por «|»), id. Reemplaza la lista anterior.</p>
+                </form>
+                <p class="mt-2 text-xs text-gray-500">
+                    OFAC y ONU se actualizan solas una vez al día con las tareas diarias. Tras cada carga se vuelve a cotejar a los clientes con solicitud o crédito vigente.
+                    Similitud mínima de nombre: {{ Math.round(config.threshold * 100) }}%.
+                </p>
+            </section>
+
+            <!-- Coincidencias -->
+            <section class="rounded-lg border border-gray-200 bg-white p-5">
+                <h2 class="text-lg font-semibold text-gray-900">Coincidencias por revisar ({{ matches.length }})</h2>
+                <p class="text-sm text-gray-600">Mientras haya una coincidencia sin resolver, el crédito del cliente no se puede aprobar.</p>
+                <p v-if="!matches.length" class="mt-3 text-sm text-green-700">No hay coincidencias pendientes.</p>
+                <ul v-else class="mt-3 space-y-3">
+                    <li v-for="m in matches" :key="m.id" class="rounded-lg border border-red-200 bg-red-50/50 p-3 text-sm">
+                        <div class="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                                <p><span class="font-semibold">Cliente:</span> {{ m.customer?.full_name }} · RFC {{ m.customer?.rfc || '—' }} · CURP {{ m.customer?.curp || '—' }} · nac. {{ m.customer?.birthday || '—' }}</p>
+                                <p><span class="font-semibold">En lista:</span> {{ m.listed_name }} ({{ sourceLabel[m.source] ?? m.source }}{{ m.program ? ` · ${m.program}` : '' }})
+                                    <template v-if="m.listed_rfc"> · RFC {{ m.listed_rfc }}</template>
+                                    <template v-if="m.listed_curp"> · CURP {{ m.listed_curp }}</template>
+                                    <template v-if="m.listed_years?.length"> · nac. {{ m.listed_years.join(', ') }}</template>
+                                </p>
+                                <p class="text-gray-600">Coincide por {{ onLabel[m.matched_on] }} · similitud {{ Math.round(m.score * 100) }}%
+                                    <template v-if="m.loan_id"> · <a :href="route('loans.show', m.loan_id)" class="text-blue-600 underline">ver solicitud</a></template>
+                                </p>
+                            </div>
+                            <div class="flex gap-2">
+                                <button type="button" class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm hover:bg-gray-50"
+                                    @click="decide(route('pld.matches.resolve', m.id), 'descartada', '¿Descartar la coincidencia?', 'Descartar: no es la misma persona')">Descartar</button>
+                                <button type="button" class="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700"
+                                    @click="decide(route('pld.matches.resolve', m.id), 'confirmada', '¿Confirmar la coincidencia?', 'Confirmar y bloquear')">Confirmar</button>
+                            </div>
+                        </div>
+                    </li>
+                </ul>
+            </section>
+
+            <!-- Alertas -->
+            <section class="rounded-lg border border-gray-200 bg-white p-5">
+                <div class="flex flex-wrap items-end justify-between gap-3">
+                    <div>
+                        <h2 class="text-lg font-semibold text-gray-900">Alertas por dictaminar ({{ alerts.length }})</h2>
+                        <p class="text-sm text-gray-600">Operación relevante: efectivo desde {{ Number(config.relevant_usd).toLocaleString('es-MX') }} USD (tipo de cambio {{ config.usd_rate }}).</p>
+                    </div>
+                    <form class="flex flex-wrap items-end gap-2" @submit.prevent>
+                        <input v-model="exportForm.from" type="date" aria-label="Desde" class="rounded-lg border border-gray-300 p-2 text-sm" />
+                        <input v-model="exportForm.to" type="date" aria-label="Hasta" class="rounded-lg border border-gray-300 p-2 text-sm" />
+                        <select v-model="exportForm.type" aria-label="Tipo de alerta" class="rounded-lg border border-gray-300 p-2 text-sm">
+                            <option value="">Todas</option>
+                            <option v-for="(label, value) in alertTypes" :key="value" :value="value">{{ label }}</option>
+                        </select>
+                        <a :href="route('pld.alerts.export', Object.fromEntries(Object.entries(exportForm).filter(([, v]) => v)))" class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium hover:bg-gray-50">Exportar CSV</a>
+                    </form>
+                </div>
+                <p v-if="!alerts.length" class="mt-3 text-sm text-green-700">No hay alertas pendientes.</p>
+                <ul v-else class="mt-3 space-y-3">
+                    <li v-for="a in alerts" :key="a.id" class="rounded-lg border border-gray-200 p-3 text-sm">
+                        <div class="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                                <p class="font-semibold text-gray-900">{{ alertTypes[a.type] }} · {{ a.customer ?? '—' }}<template v-if="a.amount"> · {{ money(a.amount) }}</template></p>
+                                <p class="text-gray-700">{{ a.description }}</p>
+                                <p class="text-gray-500">{{ dateTime(a.created_at) }}<template v-if="a.loan_id"> · <a :href="route('loans.payments.index', a.loan_id)" class="text-blue-600 underline">ver crédito</a></template></p>
+                            </div>
+                            <div class="flex gap-2">
+                                <button type="button" class="rounded-lg border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-50"
+                                    @click="decide(route('pld.alerts.resolve', a.id), 'no_reportar', 'Dictamen: no se reporta', 'Guardar dictamen')">No reportar</button>
+                                <button type="button" class="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700"
+                                    @click="decide(route('pld.alerts.resolve', a.id), 'reportar', 'Dictamen: se reporta a la UIF', 'Guardar dictamen')">Reportar</button>
+                            </div>
+                        </div>
+                    </li>
+                </ul>
+            </section>
+
+            <!-- Riesgo alto -->
+            <section class="rounded-lg border border-gray-200 bg-white p-5">
+                <h2 class="text-lg font-semibold text-gray-900">Clientes de riesgo alto ({{ highRisk.length }})</h2>
+                <p class="text-sm text-gray-600">Para aprobarles un crédito se pide debida diligencia reforzada (documentos adicionales y justificación).</p>
+                <p v-if="!highRisk.length" class="mt-3 text-sm text-gray-600">No hay clientes de riesgo alto.</p>
+                <ul v-else class="mt-3 space-y-2 text-sm">
+                    <li v-for="c in highRisk" :key="c.id" class="rounded-lg border border-orange-200 bg-orange-50/50 p-3">
+                        <p class="font-semibold">{{ c.name }}<template v-if="c.loan_id"> · <a :href="route('loans.show', c.loan_id)" class="text-blue-600 underline">último crédito</a></template></p>
+                        <p class="text-gray-700">{{ (c.factors || []).join(' · ') }}</p>
+                    </li>
+                </ul>
+            </section>
+        </div>
+    </DashboardLayout>
+</template>

@@ -57,6 +57,21 @@
                     </select>
                     <span v-if="errors.pld_activity" class="mt-1 text-sm text-red-600">{{ errors.pld_activity }}</span>
                 </div>
+                <div class="md:col-span-2">
+                    <label class="block text-sm font-medium text-gray-700">
+                        ¿Tú, tu cónyuge o algún familiar cercano ocupa o ocupó en el último año un cargo público importante
+                        (por ejemplo: funcionario de gobierno, legislador, juez, mando militar o dirigente de partido)?
+                        <span class="text-red-500">*</span>
+                    </label>
+                    <div class="mt-2 flex gap-6">
+                        <label class="flex items-center gap-2 text-sm"><input v-model="form.is_pep" type="radio" value="0" @change="validateField('is_pep')" /> No</label>
+                        <label class="flex items-center gap-2 text-sm"><input v-model="form.is_pep" type="radio" value="1" @change="validateField('is_pep')" /> Sí</label>
+                    </div>
+                    <span v-if="errors.is_pep" class="mt-1 text-sm text-red-600">{{ errors.is_pep }}</span>
+                    <div v-if="form.is_pep === '1'" class="mt-3">
+                        <FormInput v-model="form.pep_details" label="¿Quién y qué cargo?" required :error="errors.pep_details" />
+                    </div>
+                </div>
                 <FormInput
                     v-model="form.company"
                     label="Empresa"
@@ -206,6 +221,16 @@ export default {
                         errors.value[field] = 'Captura los años como número entero (0 a 80)';
                     }
                     break;
+                case 'is_pep':
+                    if (form.value.is_pep !== '0' && form.value.is_pep !== '1') {
+                        errors.value[field] = 'Selecciona una opción';
+                    }
+                    break;
+                case 'pep_details':
+                    if (form.value.is_pep === '1' && !String(form.value.pep_details || '').trim()) {
+                        errors.value[field] = 'Indica quién ocupa el cargo y cuál es';
+                    }
+                    break;
                 case 'monthly_expenses':
                     if (form.value[field] === '' || form.value[field] === null || Number(form.value[field]) < 0) {
                         errors.value[field] = 'Este campo es requerido';
@@ -219,7 +244,7 @@ export default {
         };
 
         const validateForm = () => {
-            const requiredFields = ['type', 'area', 'main_activity', 'pld_activity', 'company', 'job', 'seniority_working', 'phone', 'imss', 'insurance_major_medical_expenses', 'monthly_income', 'monthly_expenses', 'other_income'];
+            const requiredFields = ['type', 'area', 'main_activity', 'pld_activity', 'company', 'job', 'seniority_working', 'phone', 'imss', 'insurance_major_medical_expenses', 'monthly_income', 'monthly_expenses', 'other_income', 'is_pep', 'pep_details'];
             requiredFields.forEach(field => validateField(field));
             return !Object.values(errors.value).some(error => error !== '');
         };

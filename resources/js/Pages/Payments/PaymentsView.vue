@@ -1,5 +1,6 @@
 <script setup>
 import CollectionLog from '@/Components/payments/CollectionLog.vue';
+import FiscalDataForm from '@/Components/loans/FiscalDataForm.vue';
 import PaymentsLedger from '@/Components/payments/PaymentsLedger.vue';
 import DashboardLayout from '@/Layouts/DashboardLayout.vue';
 import { Head, router } from '@inertiajs/vue3';
@@ -17,6 +18,7 @@ const props = defineProps({
     isAdmin: { type: Boolean, default: false },
     canGeneratePlan: { type: Boolean, default: false },
     collection: { type: Object, default: null },
+    fiscal: { type: Object, default: null },
 });
 const toast = useToast();
 const generating = ref(false);
@@ -102,6 +104,12 @@ async function generatePlan() {
                 </div>
 
                 <CollectionLog v-if="collection && loan.approved_at" :loan-id="loan.id" :collection="collection" />
+
+                <section v-if="fiscal" class="rounded-lg border border-gray-200 bg-white p-4 shadow sm:p-6 md:p-8">
+                    <h3 class="text-lg font-semibold text-gray-900">Datos fiscales del cliente</h3>
+                    <p class="mb-3 text-sm text-gray-600">Con estos datos los intereses y comisiones de cada pago se facturan a nombre del cliente.</p>
+                    <FiscalDataForm :customer="fiscal.customer" :regimes="fiscal.regimes" :uses="fiscal.uses" />
+                </section>
             </div>
         </div>
     </DashboardLayout>

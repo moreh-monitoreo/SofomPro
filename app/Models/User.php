@@ -14,7 +14,10 @@ class User extends Authenticatable
     use HasFactory, Notifiable, HasRoles;
 
     /** Roles del equipo: entran al panel interno y deben usar verificación en dos pasos. */
-    public const STAFF_ROLES = ['Administrator', 'Advisor', 'Analista de crédito', 'Gerente', 'Gestor de cobranza'];
+    public const STAFF_ROLES = ['Administrator', 'Advisor', 'Analista de crédito', 'Gerente', 'Gestor de cobranza', 'Oficial de cumplimiento'];
+
+    /** Quién revisa coincidencias en listas, grado de riesgo y alertas de PLD. */
+    public const COMPLIANCE_ROLES = ['Administrator', 'Oficial de cumplimiento'];
 
     /** Nombre en español y qué puede hacer cada rol del equipo (para la pantalla de usuarios). */
     public const ROLE_LABELS = [
@@ -22,6 +25,7 @@ class User extends Authenticatable
         'Gerente' => ['label' => 'Gerente', 'description' => 'Aprueba o rechaza solicitudes, registra desembolsos y consulta reportes.'],
         'Analista de crédito' => ['label' => 'Analista de crédito', 'description' => 'Captura Buró y PLD y da por validadas las solicitudes.'],
         'Advisor' => ['label' => 'Asesor', 'description' => 'Consulta expedientes, sube documentos y registra pagos.'],
+        'Oficial de cumplimiento' => ['label' => 'Oficial de cumplimiento', 'description' => 'Revisa coincidencias en listas, grado de riesgo y alertas de PLD; atiende las quejas de la UNE.'],
         'Gestor de cobranza' => ['label' => 'Gestor de cobranza', 'description' => 'Da seguimiento a la cartera vencida que tiene asignada: registra llamadas, visitas y promesas de pago.'],
     ];
 

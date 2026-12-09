@@ -8,6 +8,7 @@ import { computed, ref, watch } from 'vue';
 import { useToast } from 'vue-toastification';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/Components/ui/card';
 import DocumentUpload from '@/Components/ui/document-upload.vue';
+import ContractPdfPanel from '@/Components/loans/ContractPdfPanel.vue';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/Components/ui/dialog';
 
 const toast = useToast();
@@ -20,6 +21,10 @@ const props = defineProps({
     validator: { type: Object, default: null },
     disbursement: { type: Object, default: () => ({ methods: {}, opening_fee: 0, opening_fee_iva: 0 }) },
     pldResults: { type: Object, default: () => ({}) },
+    expediente: { type: Object, default: () => ({ sealed: false, problems: [], chain_ok: true }) },
+    pld: { type: Object, default: () => ({ risk_factors: [], extra_documents: [] }) },
+    openClarification: { type: Boolean, default: false },
+    contracts: { type: Array, default: () => [] },
     can: { type: Object, default: () => ({}) },
 });
 const missing = ref(props.missingDocuments);
@@ -339,12 +344,27 @@ async function validateLoan() {
     });
     if (result.isConfirmed) {
         try {
-            const response = await axios.put(`/loans/${loan.value.id}`, {
+            const payload = {
                 status: 'accepted',
                 amount: approval.value.amount,
                 term: approval.value.term,
                 policy_override_reason: failsPolicy ? result.value.trim() : null,
-            });
+            };
+            // Cliente de riesgo alto (PLD): se pide describir la debida diligencia reforzada
+            if (props.pld?.risk_level === 'alto') {
+                const note = await askPldNote(props.pld.risk_factors);
+                if (note === null) return;
+                payload.pld_review_note = note;
+            }
+            let response;
+            try {
+                response = await axios.put(`/loans/${loan.value.id}`, payload);
+            } catch (error) {
+                if (!error.response?.data?.pld_high_risk) throw error;
+                const note = await askPldNote(error.response.data.risk?.factors ?? []);
+                if (note === null) return;
+                response = await axios.put(`/loans/${loan.value.id}`, { ...payload, pld_review_note: note });
+            }
             toast.success(response.data.message);
             router.visit(route('loans.index'));
         } catch (error) {
@@ -353,6 +373,45 @@ async function validateLoan() {
         }
     }
 }
+
+async function askPldNote(factors) {
+    const result = await Swal.fire({
+        title: 'Cliente de riesgo alto',
+        text: `Factores: ${(factors || []).join('; ')}. Describe la debida diligencia reforzada que se hizo (entrevista, origen de los recursos, documentos revisados).`,
+        input: 'textarea',
+        inputPlaceholder: 'Debida diligencia reforzada (mínimo 20 caracteres)',
+        inputAttributes: { maxlength: 1000 },
+        inputValidator: (v) => (!v || v.trim().length < 20 ? 'Escribe al menos 20 caracteres.' : undefined),
+        showCancelButton: true,
+        cancelButtonText: 'Cancelar',
+        confirmButtonText: 'Aprobar',
+    });
+
+    return result.isConfirmed ? result.value.trim() : null;
+}
+
+// Reporte de operación interna preocupante (confidencial, va al oficial de cumplimiento)
+async function reportInternal() {
+    const result = await Swal.fire({
+        title: 'Reportar operación preocupante',
+        text: 'Describe qué te parece inusual. Lo revisará el oficial de cumplimiento; no lo comentes con el cliente.',
+        input: 'textarea',
+        inputAttributes: { maxlength: 1000 },
+        inputValidator: (v) => (!v || v.trim().length < 10 ? 'Describe con al menos 10 caracteres.' : undefined),
+        showCancelButton: true,
+        cancelButtonText: 'Cancelar',
+        confirmButtonText: 'Enviar',
+    });
+    if (!result.isConfirmed) return;
+    try {
+        const { data } = await axios.post(route('pld.alerts.internal', loan.value.id), { description: result.value.trim() });
+        toast.success(data.message, { timeout: 8000 });
+    } catch (error) {
+        toast.error(error.response?.data?.message || 'No se pudo enviar el reporte.');
+    }
+}
+
+const riskStyle = { bajo: 'bg-green-100 text-green-800', medio: 'bg-yellow-100 text-yellow-900', alto: 'bg-red-100 text-red-800' };
 
 async function deleteDocument(documentation) {
     const result = await Swal.fire({
@@ -851,6 +910,48 @@ async function updateDocuments() {
                                     <p v-if="missing.length" role="alert" class="rounded-lg border border-yellow-300 bg-yellow-50 p-3 text-sm text-yellow-900">
                                         Faltan documentos obligatorios para aprobar: <strong>{{ missing.join(', ') }}</strong>.
                                     </p>
+                                    <ContractPdfPanel
+                                        :loan-id="loan.id"
+                                        :contracts="contracts"
+                                        @updated="(docs) => (loan.documentations = docs)"
+                                    />
+                                    <div
+                                        v-if="expediente.sealed"
+                                        :class="['rounded-lg border p-3 text-sm', expediente.chain_ok && !expediente.problems.length ? 'border-green-200 bg-green-50 text-green-900' : 'border-red-300 bg-red-50 text-red-900']"
+                                    >
+                                        <div class="flex flex-wrap items-start justify-between gap-3">
+                                            <div>
+                                                <p class="font-semibold">
+                                                    Expediente sellado
+                                                    <template v-if="!expediente.chain_ok || expediente.problems.length"> · con problemas de integridad</template>
+                                                </p>
+                                                <p class="mt-1">
+                                                    Desde el {{ new Date(expediente.sealed_at).toLocaleDateString('es-MX', { dateStyle: 'long' }) }}
+                                                    · {{ expediente.seals }} sello(s)<template v-if="expediente.versions"> · {{ expediente.versions }} versión(es) anterior(es) conservada(s)</template>.
+                                                    Los documentos ya no se pueden borrar; un reemplazo conserva la versión anterior.
+                                                </p>
+                                                <p v-if="expediente.last_seal" class="mt-1 text-xs opacity-80">
+                                                    Último sello: {{ expediente.last_seal.reason }} · huella {{ expediente.last_seal.hash }}…
+                                                </p>
+                                                <p class="mt-1 text-xs opacity-80">
+                                                    {{ expediente.retention_until
+                                                        ? `Se conserva al menos hasta el ${new Date(`${expediente.retention_until}T12:00:00`).toLocaleDateString('es-MX', { dateStyle: 'long' })}.`
+                                                        : 'Se conserva mientras el crédito siga vigente y 10 años después de liquidarse.' }}
+                                                </p>
+                                                <p v-if="!expediente.chain_ok" class="mt-1 font-medium">La cadena de sellos no coincide: alguien modificó directamente los registros.</p>
+                                                <p v-for="p in expediente.problems" :key="p.id" class="mt-1 font-medium">
+                                                    «{{ p.name }}» {{ p.status === 'missing' ? 'no se encuentra en el almacenamiento' : 'cambió desde que se guardó' }}.
+                                                </p>
+                                            </div>
+                                            <a
+                                                v-if="expediente.can_download"
+                                                :href="route('loans.expediente.download', loan.id)"
+                                                class="rounded-lg border border-current px-3 py-1.5 text-sm font-medium hover:bg-white/60"
+                                            >
+                                                Descargar expediente (ZIP)
+                                            </a>
+                                        </div>
+                                    </div>
                                     <div v-if="loan.documentations.length == 0">
                                         No hay documentos guardados
                                     </div>
@@ -859,8 +960,10 @@ async function updateDocuments() {
                                             <a :href="route('loans.documents.show', [loan.id, documentation.id])" target="_blank" class="cursor-pointer text-blue-600 underline">
                                                 {{ documentation.name }} ({{ documentation.type }})
                                             </a>
+                                            <span v-if="documentation.integrity_status === 'altered'" class="ml-2 rounded bg-red-100 px-1.5 py-0.5 text-xs font-semibold text-red-800">modificado</span>
+                                            <span v-else-if="documentation.integrity_status === 'missing'" class="ml-2 rounded bg-red-100 px-1.5 py-0.5 text-xs font-semibold text-red-800">no se encuentra</span>
                                             <button
-                                                v-if="!loan.approved_at"
+                                                v-if="!loan.approved_at && !expediente.sealed"
                                                 type="button"
                                                 class="ml-3 text-sm text-red-600 hover:text-red-800 hover:underline"
                                                 @click="deleteDocument(documentation)">
@@ -969,6 +1072,29 @@ async function updateDocuments() {
                                         </dl>
                                         <p v-else class="mt-1 text-sm text-gray-600">
                                             Un analista de crédito debe capturar el folio y resultado de Buró y el cotejo contra listas (con comprobante) antes de que se pueda aprobar.
+                                        </p>
+
+                                        <div class="mt-3 rounded-lg border border-gray-200 bg-white p-3 text-sm">
+                                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                                <p class="font-semibold text-gray-900">
+                                                    PLD · grado de riesgo:
+                                                    <span v-if="pld.risk_level" :class="['ml-1 rounded px-2 py-0.5 text-xs font-semibold', riskStyle[pld.risk_level]]">{{ pld.risk_level }}</span>
+                                                    <span v-else class="ml-1 text-gray-500">sin evaluar (se evalúa al enviar y al validar)</span>
+                                                </p>
+                                                <button type="button" class="text-sm text-gray-600 underline hover:text-gray-900" @click="reportInternal">Reportar operación preocupante</button>
+                                            </div>
+                                            <p v-if="pld.risk_factors?.length" class="mt-1 text-gray-700">{{ pld.risk_factors.join(' · ') }}</p>
+                                            <p v-if="pld.is_pep" class="mt-1 text-red-800">Declaró ser persona políticamente expuesta: {{ pld.pep_details }}</p>
+                                            <p v-if="pld.matches_confirmed" class="mt-1 font-medium text-red-800">Coincidencia confirmada en listas: no se puede aprobar.</p>
+                                            <p v-else-if="pld.matches_pending" class="mt-1 font-medium text-red-800">
+                                                {{ pld.matches_pending }} posible(s) coincidencia(s) en listas por revisar por el oficial de cumplimiento.
+                                                <a v-if="pld.is_compliance" :href="route('pld.index')" class="underline">Revisar</a>
+                                            </p>
+                                            <p v-if="pld.extra_documents?.length" class="mt-1 text-orange-800">Riesgo alto: se piden además {{ pld.extra_documents.join(', ') }} y una nota de debida diligencia al aprobar.</p>
+                                            <p v-if="pld.review_note" class="mt-1 text-gray-700"><span class="font-medium">Debida diligencia reforzada:</span> {{ pld.review_note }}</p>
+                                        </div>
+                                        <p v-if="openClarification" class="mt-3 rounded-lg border border-purple-200 bg-purple-50 p-3 text-sm text-purple-900">
+                                            El cliente tiene una aclaración abierta en la UNE: no se hacen gestiones de cobranza ni se le envían recordatorios hasta responderla.
                                         </p>
 
                                         <form v-if="canEditValidation" class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2" @submit.prevent="submitValidation">

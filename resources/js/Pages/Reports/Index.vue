@@ -74,6 +74,10 @@ const collectionsChart = computed(() => ({
 
 const agingMax = computed(() => Math.max(...props.report.aging.map((b) => b.balance), 1));
 const showTables = ref(false);
+
+// Mes cerrado más reciente para la base de Buró / Círculo
+const lastMonth = new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1);
+const sicPeriod = ref(`${lastMonth.getFullYear()}-${String(lastMonth.getMonth() + 1).padStart(2, '0')}`);
 </script>
 
 <template>
@@ -99,6 +103,23 @@ const showTables = ref(false);
                     </div>
                     <button type="submit" class="rounded-lg bg-gray-700 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800">Aplicar</button>
                 </form>
+            </div>
+
+            <div class="flex flex-wrap items-end justify-between gap-3 rounded-lg border border-gray-200 bg-white p-4">
+                <div>
+                    <p class="font-semibold text-gray-900">Base para el reporte a Buró o Círculo de Crédito</p>
+                    <p class="text-sm text-gray-600">
+                        Foto de cada crédito al cierre del mes (saldos, atraso y forma de pago MOP). Se guarda cada mes automáticamente;
+                        al afiliarse se genera el archivo en el formato oficial de la sociedad.
+                    </p>
+                </div>
+                <div class="flex items-end gap-2">
+                    <div>
+                        <label for="sic-period" class="mb-1 block text-sm font-medium text-gray-700">Mes</label>
+                        <input id="sic-period" v-model="sicPeriod" type="month" class="rounded-lg border border-gray-300 bg-gray-50 p-2 text-sm" />
+                    </div>
+                    <a :href="route('reports.credit-bureau.export', { period: sicPeriod })" class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">Descargar CSV</a>
+                </div>
             </div>
 
             <!-- Cifras principales -->

@@ -70,7 +70,7 @@ class OverdueController extends Controller
     /** @return Collection<int, array> ordenadas del mayor al menor atraso */
     public function rows(LoanPortfolio $portfolio, ?int $collectorId = null): Collection
     {
-        return Loan::with(['customer', 'payment.details', 'collector:id,name', 'collectionActions' => fn ($q) => $q->latest('id')])
+        return Loan::with(['customer', 'payment.details', 'collector:id,name', 'collectionActions' => fn ($q) => $q->latest('id'), 'complaints' => fn ($q) => $q->where('type', 'aclaracion')->where('status', 'abierta')])
             ->overdue()
             ->when($collectorId, fn ($q) => $q->where('collector_id', $collectorId))
             ->get()
@@ -95,6 +95,7 @@ class OverdueController extends Controller
                     'pending_amount' => $summary['pending_amount'],
                     'collector' => $loan->collector?->only('id', 'name'),
                     'last_action' => $last ? ['date' => $last->created_at->toDateString(), 'outcome' => $last->outcome] : null,
+                    'in_clarification' => $loan->complaints->isNotEmpty(),
                     'promise' => $promise ? ['amount' => $promise->promise_amount, 'date' => $promise->promise_date->toDateString()] : null,
                 ];
             })

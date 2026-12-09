@@ -21,6 +21,13 @@ class RunDailyTasks extends Command
     private const TASKS = [
         'loans:payment-reminders' => 'Recordatorios de pago y promesas',
         'loans:overdue-report' => 'Reporte de cartera vencida al equipo',
+        // Tanda chica: corre después de una visita y no debe tardar; cada día revisa los archivos más atrasados
+        'expedientes:verify --limit=60' => 'Sellado y verificación de expedientes',
+        'loans:statements' => 'Estados de cuenta del mes anterior (solo los que falten)',
+        'credit-report:snapshot' => 'Foto de cartera del mes anterior para Buró o Círculo (solo la que falte)',
+        'cfdi:process' => 'Facturación: global del mes anterior y timbrado de pendientes',
+        'complaints:alerts' => 'Quejas de la UNE por vencer',
+        'pld:refresh-lists' => 'Listas de PLD (OFAC y ONU) y nuevo cotejo de clientes',
     ];
 
     public function handle(DailyTasks $daily): int

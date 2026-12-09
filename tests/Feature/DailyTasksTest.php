@@ -18,6 +18,8 @@ class DailyTasksTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // El préstamo de prueba arma sus fechas con "hoy": se fija antes de crearlo para que tenga cuotas vencidas
+        $this->travelTo(Carbon::parse('2026-10-21 08:00'));
         Mail::fake();
         config(['promas.daily_tasks_on_requests' => true, 'promas.notification_email' => 'equipo@example.com']);
         $this->approvedLoan();
