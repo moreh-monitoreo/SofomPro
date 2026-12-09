@@ -124,6 +124,12 @@ Route::middleware(['auth', 'two-factor', 'role:'.implode('|', User::STAFF_ROLES)
     Route::get('reports', [ReportController::class, 'index'])->middleware('role:'.implode('|', User::APPROVER_ROLES))->name('reports.index');
     Route::get('reports/aging/export', [ReportController::class, 'exportAging'])->middleware('role:'.implode('|', User::APPROVER_ROLES))->name('reports.aging.export');
     Route::get('reports/credit-bureau/export', [ReportController::class, 'exportCreditReport'])->middleware('role:'.implode('|', User::APPROVER_ROLES))->name('reports.credit-bureau.export');
+    Route::get('reports/reserves/export', [ReportController::class, 'exportReserves'])->middleware('role:'.implode('|', User::APPROVER_ROLES))->name('reports.reserves.export');
+    Route::middleware('role:'.implode('|', User::APPROVER_ROLES))->prefix('reports/settings')->name('reports.settings.')->group(function () {
+        Route::get('/', [\App\Http\Controllers\ReportSettingsController::class, 'index'])->name('index');
+        Route::put('reserves', [\App\Http\Controllers\ReportSettingsController::class, 'updateReserves'])->name('reserves.update');
+        Route::post('reserves/validate', [\App\Http\Controllers\ReportSettingsController::class, 'validateReserves'])->name('reserves.validate');
+    });
 
     // Quejas y aclaraciones (UNE): todo el equipo registra; responde Gerente, Administrador u Oficial de cumplimiento
     Route::get('complaints', [ComplaintController::class, 'index'])->name('complaints.index');

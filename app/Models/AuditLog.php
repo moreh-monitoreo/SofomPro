@@ -48,6 +48,8 @@ class AuditLog extends Model
         'pld.alert_raised' => 'Alerta de PLD',
         'pld.alert_resolved' => 'Dictaminó una alerta de PLD',
         'pld.risk_changed' => 'Cambió el grado de riesgo del cliente',
+        'report_settings.updated' => 'Cambió parámetros de reportes (reservas, contabilidad o regulatorios)',
+        'report_settings.validated' => 'Marcó como validados los parámetros de reportes',
         'account.invited' => 'Envió invitación de cuenta',
         'product.updated' => 'Cambió un producto o tasa',
         'user.created' => 'Dio de alta a un usuario',

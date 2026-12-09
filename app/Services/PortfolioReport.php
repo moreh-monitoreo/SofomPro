@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Loan;
 use App\Models\LoanPayment;
 use App\Models\PaymentDetail;
+use App\Services\Reserves\ReserveSettings;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Carbon\CarbonPeriod;
@@ -16,16 +17,8 @@ use Illuminate\Support\Collection;
  */
 class PortfolioReport
 {
-    /** Tramos de atraso en días desde la fecha límite; un préstamo dentro de sus días de gracia sigue al corriente. */
-    public const BUCKETS = [
-        'current' => 'Al corriente',
-        '1_30' => '1 a 30 días',
-        '31_60' => '31 a 60 días',
-        '61_90' => '61 a 90 días',
-        '90_plus' => 'Más de 90 días',
-    ];
-
-    public function __construct(private LoanPortfolio $portfolio)
+    /** Los tramos de atraso salen de los parámetros de reservas ({@see ReserveSettings}); un préstamo dentro de sus días de gracia sigue al corriente. */
+    public function __construct(private LoanPortfolio $portfolio, private ReserveSettings $reserves)
     {
     }
 
@@ -84,12 +77,12 @@ class PortfolioReport
         $today = ($today ?? today())->copy()->startOfDay();
         $rows = $this->rows($today);
 
-        $buckets = collect(self::BUCKETS)->map(function ($label, $key) use ($rows) {
-            $inBucket = $rows->where('bucket', $key);
+        $buckets = collect($this->reserves->buckets())->map(function ($bucket) use ($rows) {
+            $inBucket = $rows->where('bucket', $bucket['key']);
 
             return [
-                'key' => $key,
-                'label' => $label,
+                'key' => $bucket['key'],
+                'label' => $bucket['label'],
                 'count' => $inBucket->count(),
                 'balance' => round($inBucket->sum('principal_balance'), 2),
                 'overdue_amount' => round($inBucket->sum('overdue_amount'), 2),
@@ -97,8 +90,8 @@ class PortfolioReport
         })->values();
 
         $total = round($rows->sum('principal_balance'), 2);
-        $overdue = round($rows->where('bucket', '!=', 'current')->sum('principal_balance'), 2);
-        $over90 = round($rows->where('bucket', '90_plus')->sum('principal_balance'), 2);
+        $overdue = round($rows->where('days_overdue', '>', 0)->sum('principal_balance'), 2);
+        $over90 = round($rows->where('days_overdue', '>', 90)->sum('principal_balance'), 2);
 
         return [
             'rows' => $rows,
@@ -110,7 +103,7 @@ class PortfolioReport
                 'index' => $total > 0 ? round($overdue / $total * 100, 2) : 0.0,
                 'index_90' => $total > 0 ? round($over90 / $total * 100, 2) : 0.0,
                 'loans' => $rows->count(),
-                'overdue_loans' => $rows->where('bucket', '!=', 'current')->count(),
+                'overdue_loans' => $rows->where('days_overdue', '>', 0)->count(),
             ],
         ];
     }
@@ -194,13 +187,7 @@ class PortfolioReport
 
     private function bucket(int $days): string
     {
-        return match (true) {
-            $days <= 0 => 'current',
-            $days <= 30 => '1_30',
-            $days <= 60 => '31_60',
-            $days <= 90 => '61_90',
-            default => '90_plus',
-        };
+        return $this->reserves->bucketFor($days)['key'];
     }
 
     /** @return array<string, string> 'Y-m' => 'nov 2026' */

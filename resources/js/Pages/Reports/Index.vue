@@ -1,6 +1,6 @@
 <script setup>
 import DashboardLayout from '@/Layouts/DashboardLayout.vue';
-import { Head, router } from '@inertiajs/vue3';
+import { Head, Link, router } from '@inertiajs/vue3';
 import { BarElement, CategoryScale, Chart as ChartJS, Legend, LinearScale, Tooltip } from 'chart.js';
 import { computed, reactive, ref } from 'vue';
 import { Bar } from 'vue-chartjs';
@@ -11,7 +11,16 @@ const props = defineProps({
     report: { type: Object, required: true },
     filters: { type: Object, required: true },
     buckets: { type: Object, required: true },
+    reserves: { type: Object, required: true },
 });
+
+const reserveMonth = ref(sicDefault());
+function sicDefault() {
+    const d = new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+const reserveMax = computed(() => Math.max(...props.reserves.buckets.map((b) => b.reserve), 1));
+const signedMoney = (value) => (value === null || value === undefined ? '—' : `${value > 0 ? '+' : ''}${money(value)}`);
 
 const form = reactive({ ...props.filters });
 const apply = () => router.get(route('reports.index'), form, { preserveScroll: true, replace: true });
@@ -102,6 +111,9 @@ const sicPeriod = ref(`${lastMonth.getFullYear()}-${String(lastMonth.getMonth() 
                         <input id="report-to" v-model="form.to" type="month" class="rounded-lg border border-gray-300 bg-gray-50 p-2 text-sm" />
                     </div>
                     <button type="submit" class="rounded-lg bg-gray-700 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800">Aplicar</button>
+                    <Link :href="route('reports.settings.index')" class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
+                        Parámetros
+                    </Link>
                 </form>
             </div>
 
@@ -206,6 +218,91 @@ const sicPeriod = ref(`${lastMonth.getFullYear()}-${String(lastMonth.getMonth() 
                         </tr>
                     </tbody>
                 </table>
+            </section>
+
+            <section class="rounded-lg border border-gray-200 bg-white p-5">
+                <div class="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                        <h2 class="text-base font-semibold text-gray-900">Reservas preventivas para riesgos crediticios</h2>
+                        <p class="text-xs text-gray-500">A hoy, con los parámetros vigentes: {{ reserves.method }} · base: {{ reserves.base }}.</p>
+                    </div>
+                    <div class="flex flex-wrap items-end gap-2">
+                        <a :href="route('reports.reserves.export')" class="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
+                            Detalle a hoy (CSV)
+                        </a>
+                        <div>
+                            <label for="reserve-month" class="mb-1 block text-xs font-medium text-gray-600">Cierre de mes</label>
+                            <input id="reserve-month" v-model="reserveMonth" type="month" class="rounded-lg border border-gray-300 bg-gray-50 p-2 text-sm" />
+                        </div>
+                        <a :href="route('reports.reserves.export', { period: reserveMonth })" class="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
+                            Descargar cierre (CSV)
+                        </a>
+                    </div>
+                </div>
+
+                <div v-if="!reserves.status.validated" role="status" class="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                    <strong>Parámetros provisionales, sin validar por contabilidad.</strong>
+                    Los porcentajes son de ejemplo hasta que se capturen y validen los definitivos en
+                    <Link :href="route('reports.settings.index')" class="font-medium underline">Parámetros</Link>.
+                </div>
+
+                <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                    <div class="rounded-lg border border-gray-200 p-4">
+                        <p class="text-sm text-gray-600">Reserva total</p>
+                        <p class="mt-1 text-2xl font-semibold text-gray-900">{{ money(reserves.totals.reserve) }}</p>
+                        <p class="text-xs text-gray-500">{{ percent(reserves.totals.reserve_rate) }} de {{ money(reserves.totals.base_balance) }}</p>
+                    </div>
+                    <div class="rounded-lg border border-gray-200 p-4">
+                        <p class="text-sm text-gray-600">Cartera en etapa 3</p>
+                        <p class="mt-1 text-2xl font-semibold text-gray-900">{{ money(reserves.totals.stage3_balance) }}</p>
+                        <p class="text-xs text-gray-500">Cobertura de la reserva: {{ percent(reserves.totals.coverage) }}</p>
+                    </div>
+                    <div class="rounded-lg border border-gray-200 p-4">
+                        <p class="text-sm text-gray-600">Cambio contra el último cierre</p>
+                        <p class="mt-1 text-2xl font-semibold text-gray-900">{{ signedMoney(reserves.change) }}</p>
+                        <p class="text-xs text-gray-500">
+                            <template v-if="reserves.previous">{{ reserves.previous.label }}: {{ money(reserves.previous.reserve) }}</template>
+                            <template v-else>Aún no hay cierres guardados</template>
+                        </p>
+                    </div>
+                    <div class="rounded-lg border border-gray-200 p-4">
+                        <p class="text-sm text-gray-600">Por etapa</p>
+                        <ul class="mt-1 space-y-0.5 text-sm text-gray-700">
+                            <li v-for="stage in reserves.stages" :key="stage.stage" class="flex justify-between gap-2">
+                                <span>{{ stage.label }}</span>
+                                <span class="tabular-nums">{{ money(stage.reserve) }}</span>
+                            </li>
+                        </ul>
+                    </div>
+                </div>
+
+                <table class="mt-4 w-full text-left text-sm text-gray-700">
+                    <thead class="text-xs uppercase text-gray-500">
+                        <tr>
+                            <th class="py-2 pr-4">Tramo</th>
+                            <th class="py-2 pr-4">Etapa</th>
+                            <th class="py-2 pr-4 text-right">Créditos</th>
+                            <th class="py-2 pr-4 text-right">Saldo base</th>
+                            <th class="py-2 pr-4 text-right">% del tramo</th>
+                            <th class="py-2 pr-4 text-right">Reserva</th>
+                            <th class="hidden w-1/4 py-2 md:table-cell"><span class="sr-only">Proporción</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr v-for="bucket in reserves.buckets" :key="bucket.key" class="border-t border-gray-100">
+                            <td class="py-2 pr-4 font-medium text-gray-900">{{ bucket.label }}</td>
+                            <td class="py-2 pr-4">{{ bucket.stage }}</td>
+                            <td class="py-2 pr-4 text-right tabular-nums">{{ bucket.count }}</td>
+                            <td class="py-2 pr-4 text-right tabular-nums">{{ money(bucket.base_balance) }}</td>
+                            <td class="py-2 pr-4 text-right tabular-nums">{{ percent(bucket.rate) }}</td>
+                            <td class="py-2 pr-4 text-right tabular-nums">{{ money(bucket.reserve) }}</td>
+                            <td class="hidden py-2 md:table-cell">
+                                <div class="h-3 rounded-r" :style="{ width: `${(bucket.reserve / reserveMax) * 100}%`, minWidth: bucket.reserve > 0 ? '4px' : '0', background: SERIES_2 }"></div>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+                <p class="mt-2 text-xs text-gray-500">Si un producto tiene porcentaje propio para un tramo, el detalle en CSV muestra el que se aplicó a cada crédito.</p>
             </section>
 
             <section class="rounded-lg border border-gray-200 bg-white p-5">

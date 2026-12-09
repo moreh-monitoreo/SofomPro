@@ -25,6 +25,7 @@ class RunDailyTasks extends Command
         'expedientes:verify --limit=60' => 'Sellado y verificación de expedientes',
         'loans:statements' => 'Estados de cuenta del mes anterior (solo los que falten)',
         'credit-report:snapshot' => 'Foto de cartera del mes anterior para Buró o Círculo (solo la que falte)',
+        'reserves:snapshot' => 'Reservas preventivas al cierre del mes anterior (solo las que falten)',
         'cfdi:process' => 'Facturación: global del mes anterior y timbrado de pendientes',
         'complaints:alerts' => 'Quejas de la UNE por vencer',
         'pld:refresh-lists' => 'Listas de PLD (OFAC y ONU) y nuevo cotejo de clientes',
