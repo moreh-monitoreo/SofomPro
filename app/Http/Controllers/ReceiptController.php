@@ -33,6 +33,7 @@ class ReceiptController extends Controller
         $vat = round((float) $detail->monthly_payment - (float) $detail->principal_payment - (float) $detail->interest_payment, 2);
 
         $number = sprintf('REC-%06d-%02d', $loan->id, $detail->number);
+        \App\Services\AuditLogger::record('receipt.downloaded', $detail, $loan->id, note: $number);
 
         $pdf = Pdf::loadView('pdf.receipt', [
             'company' => config('promas'),

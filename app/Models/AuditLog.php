@@ -9,7 +9,7 @@ class AuditLog extends Model
 {
     public const UPDATED_AT = null;
 
-    protected $fillable = ['user_id', 'action', 'loan_id', 'subject_type', 'subject_id', 'before', 'after', 'note', 'ip'];
+    protected $fillable = ['user_id', 'action', 'loan_id', 'subject_type', 'subject_id', 'before', 'after', 'note', 'ip', 'prev_hash', 'hash', 'created_at'];
 
     protected $casts = ['before' => 'array', 'after' => 'array', 'created_at' => 'datetime'];
 
@@ -56,6 +56,26 @@ class AuditLog extends Model
         'user.deactivated' => 'Desactivó a un usuario',
         'user.reactivated' => 'Reactivó a un usuario',
         'user.two_factor_reset' => 'Restableció la verificación en dos pasos',
+        // Accesos y autenticación
+        'auth.login' => 'Inició sesión',
+        'auth.login_failed' => 'Intento fallido de inicio de sesión',
+        'auth.lockout' => 'Cuenta bloqueada temporalmente por intentos fallidos',
+        'auth.logout' => 'Cerró sesión',
+        'auth.password_changed' => 'Cambió su contraseña',
+        'auth.password_reset' => 'Restableció su contraseña con el enlace de correo',
+        'auth.two_factor_enabled' => 'Activó la verificación en dos pasos',
+        'auth.two_factor_verified' => 'Confirmó su identidad con el segundo factor',
+        'auth.two_factor_failed' => 'Código de verificación en dos pasos incorrecto',
+        'auth.recovery_code_used' => 'Entró con un código de recuperación',
+        'auth.recovery_codes_regenerated' => 'Generó nuevos códigos de recuperación',
+        // Consulta de información confidencial
+        'customer.viewed' => 'Consultó el expediente de un cliente',
+        'document.viewed' => 'Abrió un documento del expediente',
+        'statement.downloaded' => 'Descargó un estado de cuenta',
+        'receipt.downloaded' => 'Descargó un recibo de pago',
+        'invoice.downloaded' => 'Descargó una factura',
+        'data.exported' => 'Exportó información (CSV)',
+        'backup.created' => 'Respaldo de la base de datos',
     ];
 
     public function user()

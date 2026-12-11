@@ -76,6 +76,13 @@ return [
         'global_enabled' => (bool) env('CFDI_GLOBAL_ENABLED', true),
     ],
 
+    // Número de registro de cada contrato de adhesión en el RECA de CONDUSEF (se imprime en la carátula).
+    // Vacío: se usa el número que viene en el encabezado de la plantilla (GenerateLoanDocumentsAction::RECA)
+    'reca' => [
+        'NORMAL' => env('RECA_PERSONAL'),
+        'FUNERARIO' => env('RECA_GARANTIA'),
+    ],
+
     // Unidad Especializada de Atención a Usuarios (UNE): aparece en estados de cuenta y recibe las alertas de quejas
     'une' => [
         'titular' => env('UNE_TITULAR'),

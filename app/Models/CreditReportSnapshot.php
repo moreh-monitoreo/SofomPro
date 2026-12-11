@@ -24,7 +24,7 @@ class CreditReportSnapshot extends Model
     protected $fillable = [
         'period', 'loan_id', 'customer_id', 'account_status', 'credit_amount', 'installment_amount', 'installments_total',
         'current_balance', 'past_due_amount', 'past_due_installments', 'days_past_due', 'mop', 'opened_at',
-        'last_payment_at', 'closed_at', 'borrower', 'created_at',
+        'last_payment_at', 'closed_at', 'borrower', 'created_at', 'in_clarification',
     ];
 
     protected $casts = [
@@ -33,6 +33,7 @@ class CreditReportSnapshot extends Model
         'last_payment_at' => 'date:Y-m-d',
         'closed_at' => 'date:Y-m-d',
         'borrower' => 'array',
+        'in_clarification' => 'boolean',
         'credit_amount' => 'float',
         'installment_amount' => 'float',
         'current_balance' => 'float',
