@@ -84,6 +84,7 @@ class InvoiceController extends Controller
         abort_unless($user->isStaff() || ($invoice->customer && $invoice->customer->user_id === $user->id), 403);
         $path = $invoice->{"{$format}_path"};
         abort_unless($path && $expediente->disk()->exists($path), 404, 'La factura no tiene ese archivo.');
+        AuditLogger::record('invoice.downloaded', $invoice, $invoice->loan_id, note: strtoupper($format));
 
         return response($expediente->disk()->get($path), 200, [
             'Content-Type' => $format === 'pdf' ? 'application/pdf' : 'application/xml',

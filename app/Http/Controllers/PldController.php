@@ -189,6 +189,8 @@ class PldController extends Controller
             ->when($request->filled('type'), fn ($q) => $q->where('type', $request->type))
             ->orderBy('created_at')->get();
 
+        \App\Services\AuditLogger::record('data.exported', after: ['rows' => count($rows)], note: 'Alertas de PLD');
+
         return response()->streamDownload(function () use ($rows) {
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF");

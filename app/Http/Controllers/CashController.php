@@ -46,6 +46,8 @@ class CashController extends Controller
         [$from, $to] = $this->range($request);
         $movements = $this->movements($from, $to);
 
+        \App\Services\AuditLogger::record('data.exported', after: ['rows' => count($movements)], note: 'Movimientos de caja');
+
         return response()->streamDownload(function () use ($movements) {
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF");

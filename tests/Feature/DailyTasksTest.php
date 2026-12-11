@@ -8,6 +8,7 @@ use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
 use Tests\Concerns\BuildsLoans;
 use Tests\TestCase;
 
@@ -21,6 +22,9 @@ class DailyTasksTest extends TestCase
         // El préstamo de prueba arma sus fechas con "hoy": se fija antes de crearlo para que tenga cuotas vencidas
         $this->travelTo(Carbon::parse('2026-10-21 08:00'));
         Mail::fake();
+        // El respaldo diario y los estados de cuenta escriben en el disco privado: en pruebas, en uno falso
+        Storage::fake('local');
+        Storage::fake('public');
         config(['promas.daily_tasks_on_requests' => true, 'promas.notification_email' => 'equipo@example.com']);
         $this->approvedLoan();
     }
@@ -113,5 +117,6 @@ class DailyTasksTest extends TestCase
         $this->artisan('loans:daily-tasks --if-due')->expectsOutputToContain('Tareas diarias terminadas.')->assertSuccessful();
         $this->artisan('loans:daily-tasks --if-due')->expectsOutputToContain('ya se ejecutaron')->assertSuccessful();
         Mail::assertSent(OverdueReport::class, 1);
+        $this->assertNotEmpty(Storage::disk('local')->allFiles('backups'), 'Las tareas diarias deben dejar un respaldo de la base');
     }
 }

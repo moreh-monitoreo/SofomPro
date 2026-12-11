@@ -28,6 +28,8 @@ class RunDailyTasks extends Command
         'cfdi:process' => 'Facturación: global del mes anterior y timbrado de pendientes',
         'complaints:alerts' => 'Quejas de la UNE por vencer',
         'pld:refresh-lists' => 'Listas de PLD (OFAC y ONU) y nuevo cotejo de clientes',
+        'audit:verify' => 'Integridad de la bitácora de auditoría (cadena de hashes)',
+        'backup:database' => 'Respaldo diario de la base de datos',
     ];
 
     public function handle(DailyTasks $daily): int

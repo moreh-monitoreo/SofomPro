@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Middleware\EnsureTwoFactor;
+use App\Services\AuditLogger;
 use App\Services\TwoFactorAuth;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -40,11 +41,13 @@ class TwoFactorController extends Controller
         $request->validate(['code' => 'required|string'], ['code.required' => 'Escribe el código de 6 dígitos.']);
 
         if (! $twoFactor->verify($user->two_factor_secret, $request->code, $user->id)) {
+            AuditLogger::record('auth.two_factor_failed', $user, note: 'Al activar');
             throw ValidationException::withMessages(['code' => 'El código no es correcto. Revisa que el reloj de tu teléfono esté en hora e inténtalo de nuevo.']);
         }
 
         $user->forceFill(['two_factor_confirmed_at' => now()])->save();
         $codes = $twoFactor->generateRecoveryCodes($user);
+        AuditLogger::record('auth.two_factor_enabled', $user);
 
         $request->session()->put(EnsureTwoFactor::SESSION_KEY, now());
 
@@ -83,6 +86,7 @@ class TwoFactorController extends Controller
             : $twoFactor->useRecoveryCode($user, $request->recovery_code);
 
         if (! $valid) {
+            AuditLogger::record('auth.two_factor_failed', $user, note: $request->filled('code') ? 'Código de la aplicación' : 'Código de recuperación');
             throw ValidationException::withMessages([
                 $request->filled('code') ? 'code' : 'recovery_code' => 'El código no es válido o ya se usó.',
             ]);
@@ -90,6 +94,9 @@ class TwoFactorController extends Controller
 
         $request->session()->regenerate();
         $request->session()->put(EnsureTwoFactor::SESSION_KEY, now());
+        AuditLogger::record($request->filled('code') ? 'auth.two_factor_verified' : 'auth.recovery_code_used', $user, after: $request->filled('code') ? null : [
+            'recovery_codes_left' => count($user->two_factor_recovery_codes ?? []),
+        ]);
 
         return redirect()->intended(route('dashboard'));
     }
@@ -116,6 +123,9 @@ class TwoFactorController extends Controller
             throw ValidationException::withMessages(['password' => 'La contraseña no es correcta.']);
         }
 
-        return redirect()->route('two-factor.codes')->with('recovery_codes', $twoFactor->generateRecoveryCodes($user));
+        $codes = $twoFactor->generateRecoveryCodes($user);
+        AuditLogger::record('auth.recovery_codes_regenerated', $user);
+
+        return redirect()->route('two-factor.codes')->with('recovery_codes', $codes);
     }
 }

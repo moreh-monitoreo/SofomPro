@@ -105,7 +105,22 @@ class AccountStatements
 
         $monthRate = (float) $loan->payment->month_rate;
         $annualRate = round($monthRate * 1200, 2);
-        $cat = (float) $loan->payment->cat_amount;
+        // El CAT se informa sin IVA, igual que en la carátula y en el simulador (planes anteriores solo guardaron el CAT con IVA)
+        $catWithoutVat = $loan->payment->cat_sin_iva !== null;
+        $cat = (float) ($catWithoutVat ? $loan->payment->cat_sin_iva : $loan->payment->cat_amount);
+
+        // Cargos del periodo: lo que vence en el mes (capital, interés ordinario e IVA programados en cada cuota)
+        $dueInPeriod = $details->filter(fn ($d) => $d->dueDate()->between($periodStart, $periodEnd));
+        $charged = [
+            'principal' => round($dueInPeriod->sum(fn ($d) => (float) $d->principal_payment), 2),
+            'interest' => round($dueInPeriod->sum(fn ($d) => (float) $d->interest_payment), 2),
+            'iva' => round($dueInPeriod->sum(fn ($d) => $d->scheduledIva()), 2),
+        ];
+
+        // Plazo: cuotas que faltan y fecha de la última; saldo para liquidar todo a la fecha de emisión
+        $last = $details->last();
+        $pendingInstallments = $details->where('status', '!=', 'S')->count();
+        $payoff = $loan->paid_at ? null : $this->ledger->payoff($loan, now());
 
         $totals = [
             'principal_start' => $principalStart,
@@ -119,6 +134,10 @@ class AccountStatements
             'opening_fee' => $openingFee,
             'opening_fee_iva' => $openingFeeIva,
             'overdue' => $overdue,
+            'charged_principal' => $charged['principal'],
+            'charged_interest' => $charged['interest'],
+            'charged_iva' => $charged['iva'],
+            'payoff' => $payoff['total'] ?? 0.0,
         ];
 
         return [
@@ -139,18 +158,29 @@ class AccountStatements
                 'amount' => $m->amount,
                 'breakdown' => $this->allocated($m),
             ])->all(),
-            'installments' => $details->filter(fn ($d) => $d->dueDate()->between($periodStart, $periodEnd))->map(fn ($d) => [
+            'installments' => $dueInPeriod->map(fn ($d) => [
                 'number' => $d->number,
                 'due' => $d->dueDate(),
+                'principal' => (float) $d->principal_payment,
+                'interest' => (float) $d->interest_payment,
+                'iva' => $d->scheduledIva(),
                 'amount' => (float) $d->monthly_payment,
                 'status' => $d->status === 'S' ? 'Pagada' : ($d->dueDate()->lt(today()) ? 'Vencida' : 'Pendiente'),
             ])->values()->all(),
             'next' => $next ? ['number' => $next->number, 'due' => $next->dueDate(), 'amount' => $this->ledger->amountToCover($loan, $next, $next->dueDate())] : null,
             'totalInstallments' => $details->count(),
             'paidInstallments' => $details->where('status', 'S')->count(),
+            'pendingInstallments' => $pendingInstallments,
+            'lastDue' => $last?->dueDate(),
+            'payoff' => $payoff,
             'annualRate' => $annualRate,
             'moratoryRate' => $product->moratory_rate,
+            'openingFeeRate' => $product->opening_fee,
+            'earlyPayoffPenalty' => $product->min_forced_months > 0 ? $product->early_payoff_penalty : 0.0,
+            'minForcedMonths' => $product->min_forced_months,
             'cat' => round($cat * 100, 1),
+            'catWithoutVat' => $catWithoutVat,
+            'reca' => \App\Actions\Loans\GenerateLoanDocumentsAction::reca($loan->type),
             'totals' => $totals,
         ];
     }

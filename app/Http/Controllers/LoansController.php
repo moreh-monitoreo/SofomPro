@@ -58,6 +58,7 @@ class LoansController extends Controller
         $loan = Loan::with(['customer.addresses', 'customer.employment', 'customer.references', 'documentations'])->findOrFail($id);
         $user = $request->user();
         $product = $loan->product();
+        AuditLogger::record('customer.viewed', $loan->customer, $loan->id);
 
         return Inertia::render('Loans/LoansAgentDetailView', [
             'loan' => $loan,
@@ -516,6 +517,7 @@ class LoansController extends Controller
         $disk = Storage::disk(config('filesystems.documents'));
 
         abort_unless($disk->exists($document->path), 404, 'El documento no se encuentra en el almacenamiento.');
+        AuditLogger::record('document.viewed', $document, (int) $id, note: $document->name);
 
         if (config('filesystems.documents') !== 'firebase') {
             return $disk->response($document->path);
