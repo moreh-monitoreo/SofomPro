@@ -16,14 +16,16 @@ use Illuminate\Support\Collection;
 class ReserveCalculator
 {
     /** @var array<string, class-string<ReserveMethod>> */
-    public const METHOD_CLASSES = ['porcentaje_por_tramo' => PercentageByBucket::class];
+    public const METHOD_CLASSES = [
+        'cnbv_consumo' => CnbvConsumerMethod::class,
+        'porcentaje_por_tramo' => PercentageByBucket::class,
+    ];
 
     public function __construct(
         private ReserveSettings $settings,
         private LoanPortfolio $portfolio,
         private LoanLedger $ledger,
-    ) {
-    }
+    ) {}
 
     public function settings(): ReserveSettings
     {
@@ -35,7 +37,7 @@ class ReserveCalculator
     {
         $end = Carbon::instance($date)->endOfDay();
 
-        return Loan::with(['customer', 'payment.details'])
+        return Loan::with(['customer', 'payment.details', 'movements'])
             ->whereNotNull('approved_at')->where('approved_at', '<=', $end)
             ->whereNull('reject_at')
             ->where(fn ($q) => $q->whereNull('paid_at')->orWhere('paid_at', '>', $end))
@@ -62,6 +64,8 @@ class ReserveCalculator
             'bucket' => $bucket,
             'stage' => $bucket['stage'],
             'product_type' => $loan->type ?: 'NORMAL',
+            'loan' => $loan,
+            'date' => $date,
         ];
         $result = $method->reserve($exposure, $this->settings);
 
@@ -79,6 +83,10 @@ class ReserveCalculator
             'base_balance' => round($principal + $interest, 2),
             'rate' => $result['rate'],
             'reserve' => $result['reserve'],
+            'pi' => $result['pi'] ?? null,
+            'sp' => $result['sp'] ?? null,
+            'group' => $result['group'] ?? null,
+            'variables' => $result['variables'] ?? null,
         ];
     }
 
@@ -138,6 +146,8 @@ class ReserveCalculator
                 'stage3_balance' => $stage3,
                 // Cobertura: cuánto de la cartera en etapa 3 está cubierto por la reserva total
                 'coverage' => $stage3 > 0 ? round($reserve / $stage3 * 100, 2) : null,
+                'principal_by_stage' => collect(array_keys(ReserveSettings::STAGES))
+                    ->mapWithKeys(fn ($stage) => [$stage => round($rows->where('stage', $stage)->sum('principal_balance'), 2)])->all(),
             ],
         ];
     }

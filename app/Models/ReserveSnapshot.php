@@ -11,7 +11,7 @@ class ReserveSnapshot extends Model
 
     protected $fillable = [
         'period', 'loan_id', 'stage', 'bucket', 'days_overdue', 'principal_balance', 'interest_balance', 'base_balance',
-        'rate', 'reserve', 'method', 'params_validated', 'params_hash', 'created_at',
+        'rate', 'reserve', 'pi', 'sp', 'variables', 'method', 'params_validated', 'params_hash', 'created_at',
     ];
 
     protected $casts = [
@@ -23,6 +23,9 @@ class ReserveSnapshot extends Model
         'base_balance' => 'float',
         'rate' => 'float',
         'reserve' => 'float',
+        'pi' => 'float',
+        'sp' => 'float',
+        'variables' => 'array',
         'params_validated' => 'boolean',
     ];
 

@@ -111,6 +111,12 @@ const sicPeriod = ref(`${lastMonth.getFullYear()}-${String(lastMonth.getMonth() 
                         <input id="report-to" v-model="form.to" type="month" class="rounded-lg border border-gray-300 bg-gray-50 p-2 text-sm" />
                     </div>
                     <button type="submit" class="rounded-lg bg-gray-700 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800">Aplicar</button>
+                    <Link :href="route('reports.accounting.index')" class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
+                        Contabilidad
+                    </Link>
+                    <Link :href="route('reports.regulatory.index')" class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
+                        Regulatorios
+                    </Link>
                     <Link :href="route('reports.settings.index')" class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
                         Parámetros
                     </Link>
@@ -122,7 +128,7 @@ const sicPeriod = ref(`${lastMonth.getFullYear()}-${String(lastMonth.getMonth() 
                     <p class="font-semibold text-gray-900">Base para el reporte a Buró o Círculo de Crédito</p>
                     <p class="text-sm text-gray-600">
                         Foto de cada crédito al cierre del mes (saldos, atraso y forma de pago MOP). Se guarda cada mes automáticamente;
-                        al afiliarse se genera el archivo en el formato oficial de la sociedad.
+                        el archivo en formato INTF para TransUnion se arma con el Anexo D del contrato.
                     </p>
                 </div>
                 <div class="flex items-end gap-2">
@@ -283,7 +289,7 @@ const sicPeriod = ref(`${lastMonth.getFullYear()}-${String(lastMonth.getMonth() 
                             <th class="py-2 pr-4">Etapa</th>
                             <th class="py-2 pr-4 text-right">Créditos</th>
                             <th class="py-2 pr-4 text-right">Saldo base</th>
-                            <th class="py-2 pr-4 text-right">% del tramo</th>
+                            <th class="py-2 pr-4 text-right">% de reserva</th>
                             <th class="py-2 pr-4 text-right">Reserva</th>
                             <th class="hidden w-1/4 py-2 md:table-cell"><span class="sr-only">Proporción</span></th>
                         </tr>
@@ -294,7 +300,7 @@ const sicPeriod = ref(`${lastMonth.getFullYear()}-${String(lastMonth.getMonth() 
                             <td class="py-2 pr-4">{{ bucket.stage }}</td>
                             <td class="py-2 pr-4 text-right tabular-nums">{{ bucket.count }}</td>
                             <td class="py-2 pr-4 text-right tabular-nums">{{ money(bucket.base_balance) }}</td>
-                            <td class="py-2 pr-4 text-right tabular-nums">{{ percent(bucket.rate) }}</td>
+                            <td class="py-2 pr-4 text-right tabular-nums">{{ percent(bucket.effective_rate ?? bucket.rate) }}</td>
                             <td class="py-2 pr-4 text-right tabular-nums">{{ money(bucket.reserve) }}</td>
                             <td class="hidden py-2 md:table-cell">
                                 <div class="h-3 rounded-r" :style="{ width: `${(bucket.reserve / reserveMax) * 100}%`, minWidth: bucket.reserve > 0 ? '4px' : '0', background: SERIES_2 }"></div>

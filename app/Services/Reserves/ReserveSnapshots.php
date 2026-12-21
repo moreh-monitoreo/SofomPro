@@ -13,9 +13,7 @@ use Illuminate\Support\Collection;
  */
 class ReserveSnapshots
 {
-    public function __construct(private ReserveCalculator $calculator)
-    {
-    }
+    public function __construct(private ReserveCalculator $calculator) {}
 
     public function capture(Carbon $period): int
     {
@@ -43,6 +41,9 @@ class ReserveSnapshots
                     'base_balance' => $row['base_balance'],
                     'rate' => $row['rate'],
                     'reserve' => $row['reserve'],
+                    'pi' => $row['pi'],
+                    'sp' => $row['sp'],
+                    'variables' => $row['variables'],
                     'method' => $method,
                     'params_validated' => $validated,
                     'params_hash' => $hash,
@@ -77,6 +78,10 @@ class ReserveSnapshots
                 'base_balance' => $s->base_balance,
                 'rate' => $s->rate,
                 'reserve' => $s->reserve,
+                'pi' => $s->pi,
+                'sp' => $s->sp,
+                'group' => null,
+                'variables' => $s->variables,
             ]);
     }
 

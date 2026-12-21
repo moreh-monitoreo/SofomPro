@@ -80,12 +80,15 @@ class ReportController extends Controller
                 fputcsv($out, ['PARÁMETROS PROVISIONALES, SIN VALIDAR POR CONTABILIDAD']);
             }
             fputcsv($out, ['Crédito', 'Cliente', 'Producto', 'Días de atraso', 'Tramo', 'Etapa', 'Saldo de capital', 'Interés devengado no cobrado',
-                'Saldo base', 'Porcentaje', 'Reserva']);
+                'Saldo base (EI)', 'ATR', 'MAXATR', '%PAGO', 'MESES', 'PI', 'SP', 'Porcentaje de reserva', 'Reserva']);
+            $number = fn ($value, $decimals) => $value === null ? '' : number_format((float) $value, $decimals, '.', '');
             foreach ($rows as $row) {
+                $v = $row['variables'] ?? [];
                 fputcsv($out, [
                     $row['folio'], $row['customer'], $row['type'], $row['days_overdue'], $row['bucket_label'], $row['stage'],
-                    number_format($row['principal_balance'], 2, '.', ''), number_format($row['interest_balance'], 2, '.', ''),
-                    number_format($row['base_balance'], 2, '.', ''), number_format($row['rate'], 4, '.', ''), number_format($row['reserve'], 2, '.', ''),
+                    $number($row['principal_balance'], 2), $number($row['interest_balance'], 2), $number($row['base_balance'], 2),
+                    $v['atr'] ?? '', $v['maxatr'] ?? '', $number($v['pago'] ?? null, 4), $v['meses'] ?? '',
+                    $number($row['pi'] ?? null, 6), $number($row['sp'] ?? null, 4), $number($row['rate'], 4), $number($row['reserve'], 2),
                 ]);
             }
             fclose($out);
