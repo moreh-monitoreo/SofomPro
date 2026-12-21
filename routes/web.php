@@ -127,6 +127,27 @@ Route::middleware(['auth', 'two-factor', 'role:'.implode('|', User::STAFF_ROLES)
     Route::get('reports', [ReportController::class, 'index'])->middleware('role:'.implode('|', User::APPROVER_ROLES))->name('reports.index');
     Route::get('reports/aging/export', [ReportController::class, 'exportAging'])->middleware('role:'.implode('|', User::APPROVER_ROLES))->name('reports.aging.export');
     Route::get('reports/credit-bureau/export', [ReportController::class, 'exportCreditReport'])->middleware('role:'.implode('|', User::APPROVER_ROLES))->name('reports.credit-bureau.export');
+    Route::get('reports/reserves/export', [ReportController::class, 'exportReserves'])->middleware('role:'.implode('|', User::APPROVER_ROLES))->name('reports.reserves.export');
+    Route::middleware('role:'.implode('|', User::APPROVER_ROLES))->prefix('reports/accounting')->name('reports.accounting.')->group(function () {
+        Route::get('/', [\App\Http\Controllers\AccountingController::class, 'index'])->name('index');
+        Route::get('contpaq', [\App\Http\Controllers\AccountingController::class, 'exportContpaq'])->name('contpaq');
+        Route::get('entries/export', [\App\Http\Controllers\AccountingController::class, 'exportEntries'])->name('entries.export');
+        Route::get('trial-balance/export', [\App\Http\Controllers\AccountingController::class, 'exportTrialBalance'])->name('trial-balance.export');
+        Route::get('statements/export', [\App\Http\Controllers\AccountingController::class, 'exportStatements'])->name('statements.export');
+        Route::post('entries', [\App\Http\Controllers\AccountingController::class, 'storeEntry'])->name('entries.store');
+        Route::delete('entries/{entry}', [\App\Http\Controllers\AccountingController::class, 'destroyEntry'])->name('entries.destroy')->whereNumber('entry');
+    });
+    Route::middleware('role:'.implode('|', [...User::APPROVER_ROLES, 'Oficial de cumplimiento']))->prefix('reports/regulatory')->name('reports.regulatory.')->group(function () {
+        Route::get('/', [\App\Http\Controllers\RegulatoryController::class, 'index'])->name('index');
+        Route::get('reco/export', [\App\Http\Controllers\RegulatoryController::class, 'exportReco'])->name('reco.export');
+    });
+    Route::middleware('role:'.implode('|', User::APPROVER_ROLES))->prefix('reports/settings')->name('reports.settings.')->group(function () {
+        Route::get('/', [\App\Http\Controllers\ReportSettingsController::class, 'index'])->name('index');
+        Route::put('reserves', [\App\Http\Controllers\ReportSettingsController::class, 'updateReserves'])->name('reserves.update');
+        Route::post('reserves/validate', [\App\Http\Controllers\ReportSettingsController::class, 'validateReserves'])->name('reserves.validate');
+        Route::put('accounting', [\App\Http\Controllers\ReportSettingsController::class, 'updateAccounting'])->name('accounting.update');
+        Route::post('accounting/validate', [\App\Http\Controllers\ReportSettingsController::class, 'validateAccounting'])->name('accounting.validate');
+    });
 
     // Quejas y aclaraciones (UNE): todo el equipo registra; responde Gerente, Administrador u Oficial de cumplimiento
     Route::get('complaints', [ComplaintController::class, 'index'])->name('complaints.index');
