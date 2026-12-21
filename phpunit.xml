@@ -33,5 +33,8 @@
         <env name="STRIPE_SECRET" value="" force="true"/>
         <env name="DAILY_TASKS_ON_REQUESTS" value="false" force="true"/>
         <env name="PLD_AUTO_REFRESH" value="false" force="true"/>
+        <!-- Las pruebas nunca escriben en el almacenamiento real (Firebase) aunque el .env local lo tenga configurado -->
+        <env name="DOCUMENTS_DISK" value="local" force="true"/>
+        <env name="BACKUP_DISK" value="local" force="true"/>
     </php>
 </phpunit>
