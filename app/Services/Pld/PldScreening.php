@@ -37,23 +37,33 @@ class PldScreening
     public function screen(Customer $customer, ?Loan $loan = null): Collection
     {
         $found = collect();
-        foreach ($this->candidates($customer) as [$entry, $score, $on]) {
-            $match = PldMatch::firstOrCreate(
-                ['customer_id' => $customer->id, 'watchlist_entry_id' => $entry['id']],
-                [
-                    'loan_id' => $loan?->id,
-                    'source' => $entry['source'],
-                    'listed_name' => $entry['name'],
-                    'matched_on' => $on,
-                    'score' => $score,
-                    'status' => 'pendiente',
-                ],
-            );
-            if ($match->wasRecentlyCreated) {
-                $found->push($match);
-                AuditLogger::record('pld.match_found', $match, $loan?->id, after: [
-                    'source' => $entry['source'], 'listed_name' => $entry['name'], 'matched_on' => $on, 'score' => $score,
-                ]);
+        $subjects = [['cliente', null, $this->candidates($customer)]];
+        // El propietario real de los recursos (si es otra persona) también se coteja, solo por nombre
+        if ($owner = self::beneficialOwnerName($customer)) {
+            $subjects[] = ['propietario_real', $owner, $this->candidatesFor($owner)];
+        }
+
+        foreach ($subjects as [$subject, $subjectName, $candidates]) {
+            foreach ($candidates as [$entry, $score, $on]) {
+                $match = PldMatch::firstOrCreate(
+                    ['customer_id' => $customer->id, 'watchlist_entry_id' => $entry['id']],
+                    [
+                        'loan_id' => $loan?->id,
+                        'source' => $entry['source'],
+                        'listed_name' => $entry['name'],
+                        'matched_on' => $on,
+                        'score' => $score,
+                        'status' => 'pendiente',
+                        'subject' => $subject,
+                        'subject_name' => $subjectName,
+                    ],
+                );
+                if ($match->wasRecentlyCreated) {
+                    $found->push($match);
+                    AuditLogger::record('pld.match_found', $match, $loan?->id, after: [
+                        'source' => $entry['source'], 'listed_name' => $entry['name'], 'matched_on' => $on, 'score' => $score, 'subject' => $subject,
+                    ]);
+                }
             }
         }
 
@@ -84,15 +94,39 @@ class PldScreening
     /** @return list<array{0: array, 1: float, 2: string}> */
     public function candidates(Customer $customer): array
     {
+        return $this->candidatesFor(
+            implode(' ', [$customer->name, $customer->second_name, $customer->last_name, $customer->maiden_name]),
+            (string) $customer->rfc,
+            (string) $customer->curp,
+            $customer->birthday ? Carbon::parse($customer->birthday)->year : null,
+        );
+    }
+
+    /**
+     * Nombre del propietario real que declaró el cliente, sin la relación ("Pedro Ruiz, hermano" → "Pedro Ruiz").
+     * Null si los recursos son del propio cliente.
+     */
+    public static function beneficialOwnerName(Customer $customer): ?string
+    {
+        if ($customer->owner_is_self !== false || ! trim((string) $customer->beneficial_owner)) {
+            return null;
+        }
+        $name = trim(preg_split('/[,(;\/]| - /u', $customer->beneficial_owner)[0]);
+
+        return $name !== '' ? $name : null;
+    }
+
+    /** @return list<array{0: array, 1: float, 2: string}> */
+    public function candidatesFor(string $fullName, string $rfc = '', string $curp = '', ?int $birthYear = null): array
+    {
         $data = $this->lists();
         if (! $data['entries']) {
             return [];
         }
 
-        $rfc = strtoupper((string) $customer->rfc);
-        $curp = strtoupper((string) $customer->curp);
-        $tokens = NameNormalizer::tokens(implode(' ', [$customer->name, $customer->second_name, $customer->last_name, $customer->maiden_name]));
-        $birthYear = $customer->birthday ? Carbon::parse($customer->birthday)->year : null;
+        $rfc = strtoupper($rfc);
+        $curp = strtoupper($curp);
+        $tokens = NameNormalizer::tokens($fullName);
         $threshold = (float) app(PldSettings::class)->get('match_threshold');
 
         $results = [];

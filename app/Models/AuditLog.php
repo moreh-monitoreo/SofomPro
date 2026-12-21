@@ -62,6 +62,13 @@ class AuditLog extends Model
         'pld.committee_appointed' => 'Dio de alta a un integrante del comité de cumplimiento',
         'pld.committee_removed' => 'Dio de baja a un integrante del comité de cumplimiento',
         'pld.committee_notified' => 'Registró el aviso a la autoridad de un cambio en el comité',
+        'pld.committee_session' => 'Registró una sesión del comité de cumplimiento',
+        'pld.alert_reported' => 'Registró la presentación de un reporte de PLD a la autoridad',
+        'pld.customer_suspended' => 'Suspendió las operaciones con un cliente por coincidencia en listas',
+        'pld.customer_unsuspended' => 'Levantó la suspensión de operaciones de un cliente',
+        'pld.quarterly_filed' => 'Registró la presentación del reporte trimestral de operaciones relevantes',
+        'pld.program_document' => 'Subió una versión de un documento del programa de PLD',
+        'pld.training_recorded' => 'Registró una capacitación de PLD del personal',
         // Accesos y autenticación
         'auth.login' => 'Inició sesión',
         'auth.login_failed' => 'Intento fallido de inicio de sesión',

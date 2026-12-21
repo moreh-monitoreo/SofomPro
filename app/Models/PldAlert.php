@@ -19,9 +19,9 @@ class PldAlert extends Model
         'no_reportar' => 'No se reporta',
     ];
 
-    protected $fillable = ['type', 'rule', 'loan_id', 'customer_id', 'loan_payment_id', 'description', 'amount', 'status', 'resolution_note', 'resolved_by', 'resolved_at', 'created_by'];
+    protected $fillable = ['type', 'rule', 'loan_id', 'customer_id', 'loan_payment_id', 'description', 'amount', 'status', 'resolution_note', 'resolved_by', 'resolved_at', 'created_by', 'committee_session_id', 'report_due_at', 'reported_at', 'report_folio', 'report_receipt_path', 'reported_by'];
 
-    protected $casts = ['amount' => 'float', 'resolved_at' => 'datetime'];
+    protected $casts = ['amount' => 'float', 'resolved_at' => 'datetime', 'report_due_at' => 'datetime', 'reported_at' => 'datetime'];
 
     public function loan()
     {
@@ -31,5 +31,21 @@ class PldAlert extends Model
     public function customer()
     {
         return $this->belongsTo(Customer::class);
+    }
+
+    public function payment()
+    {
+        return $this->belongsTo(LoanPayment::class, 'loan_payment_id');
+    }
+
+    public function session()
+    {
+        return $this->belongsTo(ComplianceCommitteeSession::class, 'committee_session_id');
+    }
+
+    /** Las inusuales y las internas preocupantes las dictamina el comité en sesión; las relevantes no se dictaminan. */
+    public function needsCommittee(): bool
+    {
+        return in_array($this->type, ['inusual', 'interna'], true);
     }
 }

@@ -1084,6 +1084,9 @@ async function updateDocuments() {
                                                 <button type="button" class="text-sm text-gray-600 underline hover:text-gray-900" @click="reportInternal">Reportar operación preocupante</button>
                                             </div>
                                             <p v-if="pld.risk_factors?.length" class="mt-1 text-gray-700">{{ pld.risk_factors.join(' · ') }}</p>
+                                            <p v-if="pld.suspended" class="mt-1 rounded bg-red-100 p-2 font-semibold text-red-900">
+                                                Operaciones suspendidas por PLD: no se desembolsa ni se registran pagos. Es confidencial: no se comenta con el cliente.
+                                            </p>
                                             <p v-if="pld.is_pep" class="mt-1 text-red-800">Declaró ser persona políticamente expuesta: {{ pld.pep_details }}</p>
                                             <p v-if="pld.profile?.funds_source" class="mt-1 text-gray-700">
                                                 <span class="font-medium">Perfil declarado:</span> paga con {{ pld.profile.funds_source.toLowerCase() }},

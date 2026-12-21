@@ -50,6 +50,9 @@ class PortfolioController extends Controller
         if (! $loan->approved_at) {
             return JsonResponse::error('El préstamo debe estar aprobado para registrar pagos.', 422);
         }
+        if (\App\Services\Pld\PldSuspension::isSuspended($loan->customer)) {
+            return JsonResponse::error(\App\Services\Pld\PldSuspension::message(), 423);
+        }
         if (! $loan->payment) {
             return JsonResponse::error('El préstamo no tiene plan de pagos.', 422);
         }
@@ -250,6 +253,9 @@ class PortfolioController extends Controller
 
         if ($loan->stage !== 'approved') {
             return JsonResponse::error('Solo se puede desembolsar una solicitud aprobada que aún no se desembolsa.', 409);
+        }
+        if (\App\Services\Pld\PldSuspension::isSuspended($loan->customer)) {
+            return JsonResponse::error(\App\Services\Pld\PldSuspension::message(), 423);
         }
         if (! $loan->payment) {
             return JsonResponse::error('Primero genera el plan de pagos del préstamo.', 422);

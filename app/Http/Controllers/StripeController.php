@@ -19,6 +19,12 @@ class StripeController extends Controller
             abort(403, 'Esta cuota no pertenece a tu cuenta.');
         }
 
+        if (\App\Services\Pld\PldSuspension::isSuspended($paymentDetail->payment?->loan?->customer)) {
+            return response()->json(['message' => $isStaff
+                ? \App\Services\Pld\PldSuspension::message()
+                : 'Por ahora no es posible pagar en línea. Comunícate con nosotros para continuar.'], 423);
+        }
+
         if ($paymentDetail->status === 'S') {
             return response()->json(['message' => 'Esta cuota ya está pagada.'], 422);
         }

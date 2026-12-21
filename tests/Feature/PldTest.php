@@ -232,7 +232,11 @@ class PldTest extends TestCase
         $this->actingAs($officer)->get('/pld')->assertOk()
             ->assertInertia(fn ($page) => $page->component('Pld/Index')->has('alerts', 1)->has('lists', 4));
 
-        $this->actingAs($officer)->postJson("/pld/alerts/{$alert->id}/resolve", ['status' => 'reportar', 'note' => 'Se presenta reporte de operación interna preocupante'])->assertOk();
+        // Las internas preocupantes las dictamina el comité en sesión
+        $this->actingAs($officer)->postJson("/pld/alerts/{$alert->id}/resolve", ['status' => 'reportar', 'note' => 'Se presenta reporte de operación interna preocupante'])
+            ->assertStatus(422)->assertJsonValidationErrors('committee_session_id');
+        $session = \App\Models\ComplianceCommitteeSession::create(['held_at' => today(), 'attendees' => []]);
+        $this->actingAs($officer)->postJson("/pld/alerts/{$alert->id}/resolve", ['status' => 'reportar', 'note' => 'Se presenta reporte de operación interna preocupante', 'committee_session_id' => $session->id])->assertOk();
         $this->assertSame('reportar', $alert->fresh()->status);
 
         $csv = $this->actingAs($officer)->get('/pld/alerts/export?from=2026-10-01&to=2026-10-31')->assertOk()->streamedContent();

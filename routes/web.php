@@ -17,6 +17,7 @@ use App\Http\Controllers\ComplaintController;
 use App\Http\Controllers\InvoiceController;
 use App\Http\Controllers\PldController;
 use App\Http\Controllers\PldSettingsController;
+use App\Http\Controllers\PldProgramController;
 use App\Http\Controllers\ComplianceCommitteeController;
 use App\Http\Controllers\CollectionController;
 use App\Http\Controllers\ExpedienteController;
@@ -152,6 +153,18 @@ Route::middleware(['auth', 'two-factor', 'role:'.implode('|', User::STAFF_ROLES)
         Route::post('committee', [ComplianceCommitteeController::class, 'store'])->name('committee.store');
         Route::post('committee/{member}/remove', [ComplianceCommitteeController::class, 'remove'])->name('committee.remove')->whereNumber('member');
         Route::post('committee/{member}/notified', [ComplianceCommitteeController::class, 'notified'])->name('committee.notified')->whereNumber('member');
+        Route::post('committee/sessions', [ComplianceCommitteeController::class, 'storeSession'])->name('committee.sessions.store');
+        Route::get('committee/sessions/{session}/minutes', [ComplianceCommitteeController::class, 'minutes'])->name('committee.sessions.minutes')->whereNumber('session');
+        Route::post('alerts/{alert}/reported', [PldController::class, 'markReported'])->name('alerts.reported')->whereNumber('alert');
+        Route::get('alerts/{alert}/receipt', [PldController::class, 'receipt'])->name('alerts.receipt')->whereNumber('alert');
+        Route::post('customers/{customer}/lift-suspension', [PldController::class, 'liftSuspension'])->name('customers.lift')->whereNumber('customer');
+        Route::get('quarters/{period}/export', [PldController::class, 'exportQuarter'])->name('quarters.export');
+        Route::post('quarters/{period}/filed', [PldController::class, 'fileQuarter'])->name('quarters.filed');
+        Route::get('program', [PldProgramController::class, 'index'])->name('program.index');
+        Route::post('program/documents', [PldProgramController::class, 'storeDocument'])->name('program.documents.store');
+        Route::get('program/documents/{document}', [PldProgramController::class, 'downloadDocument'])->name('program.documents.download')->whereNumber('document');
+        Route::post('program/trainings', [PldProgramController::class, 'storeTraining'])->name('program.trainings.store');
+        Route::get('program/trainings/{training}/evidence', [PldProgramController::class, 'downloadEvidence'])->name('program.trainings.evidence')->whereNumber('training');
     });
 
     Route::middleware('role:'.implode('|', User::APPROVER_ROLES))->prefix('invoices')->name('invoices.')->group(function () {

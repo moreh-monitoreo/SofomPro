@@ -74,6 +74,15 @@ const fields = [
         ],
     },
     {
+        title: 'Plazos de reporte a la autoridad',
+        help: 'Con estos plazos se calcula la fecha límite de cada reporte. Confírmalos contra las disposiciones vigentes.',
+        items: [
+            { key: 'unusual_report_business_days', label: 'Inusuales e internas: días hábiles desde la sesión del comité', step: '1' },
+            { key: 'relevant_report_business_days', label: 'Relevantes: días hábiles después del cierre del trimestre', step: '1' },
+            { key: 'blocked_report_hours', label: 'Persona bloqueada: horas desde la confirmación', step: '1' },
+        ],
+    },
+    {
         title: 'Listas y matriz de riesgo',
         help: 'Cotejo por nombre contra listas y factores que suben el grado de riesgo.',
         items: [

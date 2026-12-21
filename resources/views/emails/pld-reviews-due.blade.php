@@ -1,6 +1,27 @@
 <x-mail::message>
 # Pendientes de cumplimiento
 
+@if ($quarter)
+## Reporte trimestral de operaciones relevantes
+
+El reporte del trimestre **{{ $quarter['period'] }}** ({{ $quarter['operations'] }} operación(es)) no se ha registrado como presentado.
+Vence el **{{ $quarter['due_at']->format('d/m/Y') }}**{{ $quarter['due_at']->isPast() ? ' (ya venció)' : '' }}.
+@endif
+
+@if ($reports->count())
+## Reportes a la autoridad por vencer
+
+Alertas dictaminadas para reportar que aún no tienen acuse registrado.
+
+<x-mail::table>
+| Tipo | Cliente | Fecha límite |
+|:-----|:--------|:-------------|
+@foreach ($reports as $a)
+| {{ \App\Models\PldAlert::TYPES[$a->type] ?? $a->type }}{{ $a->rule === 'persona_bloqueada' ? ' (persona bloqueada)' : '' }} | {{ $a->customer?->full_name ?? '—' }} | {{ $a->report_due_at?->format('d/m/Y H:i') }}{{ $a->report_due_at?->isPast() ? ' (vencido)' : '' }} |
+@endforeach
+</x-mail::table>
+@endif
+
 @if ($due->count())
 ## Expedientes por actualizar
 

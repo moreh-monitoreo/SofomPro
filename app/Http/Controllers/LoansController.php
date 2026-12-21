@@ -79,6 +79,7 @@ class LoansController extends Controller
                 'risk_factors' => $loan->customer?->risk_factors ?? [],
                 'is_pep' => $loan->customer?->is_pep,
                 'pep_details' => $loan->customer?->pep_details,
+                'suspended' => (bool) $loan->customer?->pld_suspended_at,
                 'profile' => $loan->customer ? [
                     'funds_source' => $loan->customer->funds_source,
                     'owner_is_self' => $loan->customer->owner_is_self,

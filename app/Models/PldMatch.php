@@ -13,7 +13,7 @@ class PldMatch extends Model
         'confirmada' => 'Confirmada',
     ];
 
-    protected $fillable = ['customer_id', 'loan_id', 'watchlist_entry_id', 'source', 'listed_name', 'matched_on', 'score', 'status', 'resolution_note', 'resolved_by', 'resolved_at'];
+    protected $fillable = ['customer_id', 'loan_id', 'watchlist_entry_id', 'source', 'listed_name', 'matched_on', 'score', 'status', 'resolution_note', 'resolved_by', 'resolved_at', 'subject', 'subject_name'];
 
     protected $casts = ['score' => 'float', 'resolved_at' => 'datetime'];
 

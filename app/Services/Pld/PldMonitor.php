@@ -60,6 +60,12 @@ class PldMonitor
             }
         }
 
+        // Un pago en línea puede entrar aunque el cliente esté suspendido (el cobro ya ocurrió): se avisa al oficial
+        if (PldSuspension::isSuspended($loan->customer)) {
+            $alerts[] = $this->raise($movement, 'inusual', 'pago_cliente_suspendido',
+                'Entró un pago de $'.number_format($movement->amount, 2).' de un cliente con operaciones suspendidas por PLD.');
+        }
+
         $alerts = array_merge($alerts, $this->profileAlerts($movement, $installment, $config));
 
         $alerts = array_values(array_filter($alerts));

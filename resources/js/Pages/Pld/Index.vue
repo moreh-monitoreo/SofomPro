@@ -17,7 +17,141 @@ const props = defineProps({
     committeePending: { type: Number, default: 0 },
     riskLevels: { type: Object, default: () => ({}) },
     settingsValidated: { type: Boolean, default: false },
+    toReport: { type: Array, default: () => [] },
+    sessions: { type: Array, default: () => [] },
+    suspended: { type: Array, default: () => [] },
+    quarters: { type: Array, default: () => [] },
 });
+
+async function fileQuarter(q) {
+    const result = await Swal.fire({
+        titleText: `Reporte trimestral ${q.period}`,
+        html: `<p class="text-sm">${q.operations} operación(es) relevante(s). Si no hubo, se presenta igual el reporte en ceros.</p>`
+            + `<label class="block text-left text-sm">Fecha de presentación</label><input id="sw-date" type="date" class="swal2-input" value="${today}" max="${today}">`
+            + '<label class="block text-left text-sm">Folio del acuse</label><input id="sw-folio" type="text" class="swal2-input" maxlength="120">'
+            + '<label class="block text-left text-sm">Acuse (opcional)</label><input id="sw-file" type="file" class="swal2-file" accept=".pdf,.jpg,.jpeg,.png,.xml,.txt">',
+        showCancelButton: true,
+        cancelButtonText: 'Cancelar',
+        confirmButtonText: 'Registrar presentación',
+        preConfirm: () => {
+            const folio = document.getElementById('sw-folio').value.trim();
+            if (!folio) {
+                Swal.showValidationMessage('Captura el folio del acuse.');
+                return false;
+            }
+            return { filed_at: document.getElementById('sw-date').value, folio, file: document.getElementById('sw-file').files[0] ?? null };
+        },
+    });
+    if (!result.isConfirmed) return;
+    const form = new FormData();
+    form.append('filed_at', result.value.filed_at);
+    form.append('folio', result.value.folio);
+    if (result.value.file) form.append('receipt', result.value.file);
+    try {
+        const { data } = await axios.post(route('pld.quarters.filed', q.period), form);
+        toast.success(data.message, { timeout: 8000 });
+        router.reload({ preserveScroll: true });
+    } catch (error) {
+        showError(error, 'No se pudo registrar la presentación.');
+    }
+}
+
+const today = new Date().toISOString().slice(0, 10);
+const showError = (error, fallback) => {
+    const list = error.response?.data?.errors;
+    toast.error(list ? Object.values(list)[0][0] : error.response?.data?.message || fallback);
+};
+const escapeHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+// Dictamen de una alerta: las inusuales e internas llevan la sesión del comité en que se dictaminaron
+async function dictaminate(alert, status) {
+    const title = status === 'reportar' ? 'Dictamen: se reporta a la autoridad' : 'Dictamen: no se reporta';
+    let html = '';
+    if (alert.needs_committee) {
+        if (!props.sessions.length) {
+            toast.error('Primero registra la sesión del comité en que se dictaminó (Comité de cumplimiento → Sesiones).', { timeout: 10000 });
+            return;
+        }
+        const options = props.sessions.map((s) => `<option value="${s.id}">${escapeHtml(s.label)}</option>`).join('');
+        html = `<label class="block text-left text-sm">Sesión del comité</label><select id="sw-session" class="swal2-select" style="width:100%;margin:0.5em 0">${options}</select>`;
+    }
+    const result = await Swal.fire({
+        titleText: title,
+        html: html + '<textarea id="sw-note" class="swal2-textarea" placeholder="Fundamento del dictamen (mínimo 10 caracteres)"></textarea>',
+        showCancelButton: true,
+        cancelButtonText: 'Cancelar',
+        confirmButtonText: 'Guardar dictamen',
+        preConfirm: () => {
+            const note = document.getElementById('sw-note').value.trim();
+            if (note.length < 10) {
+                Swal.showValidationMessage('Escribe el fundamento (mínimo 10 caracteres).');
+                return false;
+            }
+            return { note, committee_session_id: document.getElementById('sw-session')?.value || null };
+        },
+    });
+    if (!result.isConfirmed) return;
+    try {
+        const { data } = await axios.post(route('pld.alerts.resolve', alert.id), { status, ...result.value });
+        toast.success(data.message, { timeout: 8000 });
+        router.reload({ preserveScroll: true });
+    } catch (error) {
+        showError(error, 'No se pudo guardar el dictamen.');
+    }
+}
+
+async function markReported(alert) {
+    const result = await Swal.fire({
+        titleText: 'Registrar reporte presentado',
+        html: `<label class="block text-left text-sm">Fecha de presentación</label><input id="sw-date" type="date" class="swal2-input" value="${today}" max="${today}">`
+            + '<label class="block text-left text-sm">Folio del acuse</label><input id="sw-folio" type="text" class="swal2-input" maxlength="120">'
+            + '<label class="block text-left text-sm">Acuse (PDF, imagen o XML, opcional)</label><input id="sw-file" type="file" class="swal2-file" accept=".pdf,.jpg,.jpeg,.png,.xml,.txt">',
+        showCancelButton: true,
+        cancelButtonText: 'Cancelar',
+        confirmButtonText: 'Registrar',
+        preConfirm: () => {
+            const folio = document.getElementById('sw-folio').value.trim();
+            if (!folio) {
+                Swal.showValidationMessage('Captura el folio del acuse.');
+                return false;
+            }
+            return { reported_at: document.getElementById('sw-date').value, folio, file: document.getElementById('sw-file').files[0] ?? null };
+        },
+    });
+    if (!result.isConfirmed) return;
+    const form = new FormData();
+    form.append('reported_at', result.value.reported_at);
+    form.append('folio', result.value.folio);
+    if (result.value.file) form.append('receipt', result.value.file);
+    try {
+        const { data } = await axios.post(route('pld.alerts.reported', alert.id), form);
+        toast.success(data.message, { timeout: 8000 });
+        router.reload({ preserveScroll: true });
+    } catch (error) {
+        showError(error, 'No se pudo registrar el reporte.');
+    }
+}
+
+async function liftSuspension(customer) {
+    const result = await Swal.fire({
+        titleText: `Levantar la suspensión de ${customer.name}`,
+        text: 'Solo procede si la persona salió de la lista o la autoridad lo ordenó. Anota el oficio o la resolución.',
+        input: 'textarea',
+        inputPlaceholder: 'Fundamento (mínimo 20 caracteres)',
+        inputValidator: (v) => (!v || v.trim().length < 20 ? 'Escribe el fundamento (mínimo 20 caracteres).' : undefined),
+        showCancelButton: true,
+        cancelButtonText: 'Cancelar',
+        confirmButtonText: 'Levantar suspensión',
+    });
+    if (!result.isConfirmed) return;
+    try {
+        const { data } = await axios.post(route('pld.customers.lift', customer.id), { note: result.value.trim() });
+        toast.success(data.message, { timeout: 8000 });
+        router.reload({ preserveScroll: true });
+    } catch (error) {
+        showError(error, 'No se pudo levantar la suspensión.');
+    }
+}
 
 const shortDate = (v) => (v ? new Date(`${v}T12:00:00`).toLocaleDateString('es-MX', { dateStyle: 'medium' }) : '—');
 
@@ -121,6 +255,7 @@ const exportForm = reactive({ from: '', to: '', type: '' });
                     </p>
                 </div>
                 <div class="flex flex-wrap gap-2">
+                    <Link :href="route('pld.program.index')" class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium hover:bg-gray-50">Programa y capacitación</Link>
                     <Link :href="route('pld.committee.index')" class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium hover:bg-gray-50">
                         Comité de cumplimiento
                         <span v-if="committeePending" class="ml-1 rounded-full bg-amber-100 px-2 text-xs text-amber-800">{{ committeePending }} sin avisar</span>
@@ -171,6 +306,73 @@ const exportForm = reactive({ from: '', to: '', type: '' });
                 </p>
             </section>
 
+            <!-- Clientes suspendidos -->
+            <section v-if="suspended.length" class="rounded-lg border border-red-300 bg-red-50 p-5">
+                <h2 class="text-lg font-semibold text-gray-900">Clientes con operaciones suspendidas ({{ suspended.length }})</h2>
+                <p class="text-sm text-gray-700">No se les desembolsa ni se registran sus pagos (tampoco pueden pagar en línea). Si entra un pago, se genera una alerta.</p>
+                <ul class="mt-3 space-y-2 text-sm">
+                    <li v-for="c in suspended" :key="c.id" class="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-white p-3">
+                        <span><span class="font-semibold">{{ c.name }}</span> · desde {{ dateTime(c.since) }}<span class="block text-gray-600">{{ c.reason }}</span></span>
+                        <button type="button" class="rounded-lg border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-50" @click="liftSuspension(c)">Levantar suspensión</button>
+                    </li>
+                </ul>
+            </section>
+
+            <!-- Por reportar -->
+            <section class="rounded-lg border border-gray-200 bg-white p-5">
+                <h2 class="text-lg font-semibold text-gray-900">Reportes por presentar a la autoridad ({{ toReport.length }})</h2>
+                <p class="text-sm text-gray-600">Alertas dictaminadas para reportar. Al presentarlas, registra la fecha y el folio del acuse; los plazos se configuran en Parámetros.</p>
+                <p v-if="!toReport.length" class="mt-3 text-sm text-green-700">No hay reportes pendientes.</p>
+                <table v-else class="mt-3 w-full text-left text-sm">
+                    <thead class="text-xs uppercase text-gray-500">
+                        <tr><th class="py-2 pr-4">Alerta</th><th class="py-2 pr-4">Cliente</th><th class="py-2 pr-4">Fecha límite</th><th class="py-2"></th></tr>
+                    </thead>
+                    <tbody>
+                        <tr v-for="a in toReport" :key="a.id" class="border-t border-gray-100 align-top">
+                            <td class="py-2 pr-4">
+                                <span class="font-medium">{{ alertTypes[a.type] }}{{ a.rule === 'persona_bloqueada' ? ' · persona bloqueada' : '' }}</span>
+                                <span class="block text-gray-600">{{ a.description }}</span>
+                            </td>
+                            <td class="py-2 pr-4">{{ a.customer ?? '—' }}</td>
+                            <td class="py-2 pr-4" :class="a.overdue ? 'font-semibold text-red-700' : ''">{{ dateTime(a.due_at) }}{{ a.overdue ? ' (vencido)' : '' }}</td>
+                            <td class="py-2 text-right">
+                                <button type="button" class="rounded-lg border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-50" @click="markReported(a)">Registrar reporte</button>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </section>
+
+            <!-- Reporte trimestral de relevantes -->
+            <section class="rounded-lg border border-gray-200 bg-white p-5">
+                <h2 class="text-lg font-semibold text-gray-900">Reporte trimestral de operaciones relevantes</h2>
+                <p class="text-sm text-gray-600">Operaciones en efectivo desde el umbral, por trimestre. Descarga el archivo para capturarlo en el SITI y registra el acuse al presentarlo.</p>
+                <table class="mt-3 w-full text-left text-sm">
+                    <thead class="text-xs uppercase text-gray-500">
+                        <tr><th class="py-2 pr-4">Trimestre</th><th class="py-2 pr-4 text-right">Operaciones</th><th class="py-2 pr-4 text-right">Monto</th><th class="py-2 pr-4">Vence</th><th class="py-2 pr-4">Estado</th><th class="py-2"></th></tr>
+                    </thead>
+                    <tbody>
+                        <tr v-for="q in quarters" :key="q.period" class="border-t border-gray-100">
+                            <td class="py-2 pr-4 font-medium">{{ q.period }}<span v-if="!q.closed" class="ml-1 text-xs text-gray-500">(en curso)</span></td>
+                            <td class="py-2 pr-4 text-right">{{ q.operations }}</td>
+                            <td class="py-2 pr-4 text-right">{{ money(q.total) }}</td>
+                            <td class="py-2 pr-4">{{ dateTime(q.due_at) }}</td>
+                            <td class="py-2 pr-4">
+                                <span v-if="q.filing" :class="q.filing.on_time ? 'text-green-700' : 'text-orange-700'">
+                                    Presentado el {{ shortDate(q.filing.filed_at) }} · folio {{ q.filing.folio }}{{ q.filing.on_time ? '' : ' (fuera de plazo)' }}
+                                </span>
+                                <span v-else-if="!q.closed" class="text-gray-500">Trimestre en curso</span>
+                                <span v-else :class="q.overdue ? 'font-semibold text-red-700' : 'text-orange-700'">{{ q.overdue ? 'Vencido sin presentar' : 'Por presentar' }}</span>
+                            </td>
+                            <td class="py-2 text-right whitespace-nowrap">
+                                <a :href="route('pld.quarters.export', q.period)" class="mr-3 text-blue-600 underline">CSV</a>
+                                <button v-if="q.closed && !q.filing" type="button" class="rounded-lg border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-50" @click="fileQuarter(q)">Registrar presentación</button>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </section>
+
             <!-- Coincidencias -->
             <section class="rounded-lg border border-gray-200 bg-white p-5">
                 <h2 class="text-lg font-semibold text-gray-900">Coincidencias por revisar ({{ matches.length }})</h2>
@@ -181,6 +383,9 @@ const exportForm = reactive({ from: '', to: '', type: '' });
                         <div class="flex flex-wrap items-start justify-between gap-3">
                             <div>
                                 <p><span class="font-semibold">Cliente:</span> {{ m.customer?.full_name }} · RFC {{ m.customer?.rfc || '—' }} · CURP {{ m.customer?.curp || '—' }} · nac. {{ m.customer?.birthday || '—' }}</p>
+                                <p v-if="m.subject === 'propietario_real'" class="font-medium text-orange-800">
+                                    Coincide el propietario real de los recursos que declaró el cliente: {{ m.subject_name }}
+                                </p>
                                 <p><span class="font-semibold">En lista:</span> {{ m.listed_name }} ({{ sourceLabel[m.source] ?? m.source }}{{ m.program ? ` · ${m.program}` : '' }})
                                     <template v-if="m.listed_rfc"> · RFC {{ m.listed_rfc }}</template>
                                     <template v-if="m.listed_curp"> · CURP {{ m.listed_curp }}</template>
@@ -194,7 +399,7 @@ const exportForm = reactive({ from: '', to: '', type: '' });
                                 <button type="button" class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm hover:bg-gray-50"
                                     @click="decide(route('pld.matches.resolve', m.id), 'descartada', '¿Descartar la coincidencia?', 'Descartar: no es la misma persona')">Descartar</button>
                                 <button type="button" class="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700"
-                                    @click="decide(route('pld.matches.resolve', m.id), 'confirmada', '¿Confirmar la coincidencia?', 'Confirmar y bloquear')">Confirmar</button>
+                                    @click="decide(route('pld.matches.resolve', m.id), 'confirmada', '¿Confirmar la coincidencia? Se suspenden las operaciones con el cliente', 'Confirmar y suspender')">Confirmar</button>
                             </div>
                         </div>
                     </li>
@@ -225,13 +430,15 @@ const exportForm = reactive({ from: '', to: '', type: '' });
                             <div>
                                 <p class="font-semibold text-gray-900">{{ alertTypes[a.type] }} · {{ a.customer ?? '—' }}<template v-if="a.amount"> · {{ money(a.amount) }}</template></p>
                                 <p class="text-gray-700">{{ a.description }}</p>
-                                <p class="text-gray-500">{{ dateTime(a.created_at) }}<template v-if="a.loan_id"> · <a :href="route('loans.payments.index', a.loan_id)" class="text-blue-600 underline">ver crédito</a></template></p>
+                                <p class="text-gray-500">{{ dateTime(a.created_at) }}<template v-if="a.loan_id"> · <a :href="route('loans.payments.index', a.loan_id)" class="text-blue-600 underline">ver crédito</a></template>
+                                    <template v-if="a.needs_committee"> · se dictamina en sesión del comité</template>
+                                </p>
                             </div>
                             <div class="flex gap-2">
                                 <button type="button" class="rounded-lg border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-50"
-                                    @click="decide(route('pld.alerts.resolve', a.id), 'no_reportar', 'Dictamen: no se reporta', 'Guardar dictamen')">No reportar</button>
+                                    @click="dictaminate(a, 'no_reportar')">No reportar</button>
                                 <button type="button" class="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700"
-                                    @click="decide(route('pld.alerts.resolve', a.id), 'reportar', 'Dictamen: se reporta a la UIF', 'Guardar dictamen')">Reportar</button>
+                                    @click="dictaminate(a, 'reportar')">Reportar</button>
                             </div>
                         </div>
                     </li>

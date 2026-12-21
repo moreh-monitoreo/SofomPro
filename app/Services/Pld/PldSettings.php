@@ -40,6 +40,11 @@ class PldSettings
             'kyc_review_months' => ['alto' => 12, 'medio' => 24, 'bajo' => 36],
             // Días naturales para avisar a la autoridad un cambio en el comité de cumplimiento
             'committee_notice_days' => (int) ($c['committee_notice_days'] ?? 10),
+            // Plazos de reporte a la autoridad: inusuales e internas, días hábiles desde el dictamen del comité;
+            // relevantes, días hábiles después del cierre del trimestre; personas bloqueadas, horas desde la confirmación
+            'unusual_report_business_days' => (int) ($c['unusual_report_business_days'] ?? 3),
+            'relevant_report_business_days' => (int) ($c['relevant_report_business_days'] ?? 10),
+            'blocked_report_hours' => (int) ($c['blocked_report_hours'] ?? 24),
         ];
     }
 
@@ -96,6 +101,9 @@ class PldSettings
             'kyc_review_months.medio' => 'required|integer|min:1|max:120',
             'kyc_review_months.bajo' => 'required|integer|min:1|max:120',
             'committee_notice_days' => 'required|integer|min:1|max:120',
+            'unusual_report_business_days' => 'required|integer|min:1|max:60',
+            'relevant_report_business_days' => 'required|integer|min:1|max:60',
+            'blocked_report_hours' => 'required|integer|min:1|max:240',
         ];
     }
 

@@ -11,7 +11,22 @@ const props = defineProps({
     roles: { type: Object, required: true },
     users: { type: Array, required: true },
     noticeDays: { type: Number, required: true },
+    sessions: { type: Array, default: () => [] },
 });
+
+const sessionForm = useForm({ held_at: new Date().toISOString().slice(0, 10), folio: '', attendees: [], agreements: '', minutes: null });
+
+const addSession = () => {
+    sessionForm.post(route('pld.committee.sessions.store'), {
+        preserveScroll: true,
+        forceFormData: true,
+        onSuccess: () => {
+            sessionForm.reset();
+            toast.success('Sesión registrada.');
+        },
+        onError: () => toast.error('Revisa los campos de la sesión.'),
+    });
+};
 
 const toast = useToast();
 const today = new Date().toISOString().slice(0, 10);
@@ -160,6 +175,63 @@ async function markNotified(item) {
                         <button type="submit" :disabled="form.processing" class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-60">Dar de alta</button>
                     </div>
                 </form>
+            </section>
+
+            <section class="rounded-lg border border-gray-200 bg-white p-5">
+                <h2 class="text-lg font-semibold text-gray-900">Sesiones del comité ({{ sessions.length }})</h2>
+                <p class="text-sm text-gray-600">Las alertas inusuales y las internas preocupantes se dictaminan en sesión: regístrala aquí y elígela al dictaminar en la bandeja de PLD.</p>
+
+                <form class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3" @submit.prevent="addSession">
+                    <div>
+                        <label for="s-date" class="mb-1 block text-sm font-medium text-gray-700">Fecha de la sesión</label>
+                        <input id="s-date" v-model="sessionForm.held_at" type="date" :max="today" class="w-full rounded-lg border border-gray-300 p-2 text-sm" />
+                        <p v-if="sessionForm.errors.held_at" class="mt-1 text-sm text-red-600">{{ sessionForm.errors.held_at }}</p>
+                    </div>
+                    <div>
+                        <label for="s-folio" class="mb-1 block text-sm font-medium text-gray-700">Número de sesión o acta (opcional)</label>
+                        <input id="s-folio" v-model="sessionForm.folio" type="text" class="w-full rounded-lg border border-gray-300 p-2 text-sm" />
+                    </div>
+                    <div>
+                        <label for="s-minutes" class="mb-1 block text-sm font-medium text-gray-700">Acta firmada (PDF, opcional)</label>
+                        <input id="s-minutes" type="file" accept=".pdf" class="text-sm" @change="sessionForm.minutes = $event.target.files[0] ?? null" />
+                        <p v-if="sessionForm.errors.minutes" class="mt-1 text-sm text-red-600">{{ sessionForm.errors.minutes }}</p>
+                    </div>
+                    <fieldset class="sm:col-span-2 lg:col-span-3">
+                        <legend class="mb-1 text-sm font-medium text-gray-700">Asistentes</legend>
+                        <p v-if="!active.length" class="text-sm text-orange-700">Primero da de alta a los integrantes del comité.</p>
+                        <div class="flex flex-wrap gap-4">
+                            <label v-for="m in active" :key="m.id" class="flex items-center gap-2 text-sm">
+                                <input v-model="sessionForm.attendees" type="checkbox" :value="m.id" /> {{ m.name }} ({{ roles[m.role] }})
+                            </label>
+                        </div>
+                        <p v-if="sessionForm.errors.attendees" class="mt-1 text-sm text-red-600">{{ sessionForm.errors.attendees }}</p>
+                    </fieldset>
+                    <div class="sm:col-span-2 lg:col-span-3">
+                        <label for="s-agreements" class="mb-1 block text-sm font-medium text-gray-700">Acuerdos (opcional)</label>
+                        <textarea id="s-agreements" v-model="sessionForm.agreements" rows="3" class="w-full rounded-lg border border-gray-300 p-2 text-sm" />
+                    </div>
+                    <div>
+                        <button type="submit" :disabled="sessionForm.processing" class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-60">Registrar sesión</button>
+                    </div>
+                </form>
+
+                <table v-if="sessions.length" class="mt-5 w-full text-left text-sm">
+                    <thead class="text-xs uppercase text-gray-500">
+                        <tr><th class="py-2 pr-4">Fecha</th><th class="py-2 pr-4">Sesión</th><th class="py-2 pr-4">Asistentes</th><th class="py-2 pr-4 text-right">Alertas dictaminadas</th><th class="py-2">Acta</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr v-for="s in sessions" :key="s.id" class="border-t border-gray-100 align-top">
+                            <td class="py-2 pr-4">{{ date(s.held_at) }}</td>
+                            <td class="py-2 pr-4">{{ s.folio || '—' }}<span v-if="s.agreements" class="block text-xs text-gray-500">{{ s.agreements }}</span></td>
+                            <td class="py-2 pr-4">{{ s.attendees.join(', ') }}</td>
+                            <td class="py-2 pr-4 text-right">{{ s.alerts }}</td>
+                            <td class="py-2">
+                                <a v-if="s.has_minutes" :href="route('pld.committee.sessions.minutes', s.id)" class="text-blue-600 underline">Descargar</a>
+                                <span v-else class="text-gray-500">Sin acta</span>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
             </section>
 
             <section class="rounded-lg border border-gray-200 bg-white p-5">
