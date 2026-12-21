@@ -40,12 +40,14 @@ class PasswordResetLinkController extends Controller
             $request->only('email')
         );
 
-        if ($status == Password::RESET_LINK_SENT) {
-            return back()->with('status', __($status));
+        // La respuesta es la misma exista o no el correo: así nadie puede averiguar qué correos tienen cuenta.
+        // Solo se avisa cuando se pide otro enlace demasiado pronto.
+        if ($status == Password::RESET_THROTTLED) {
+            throw ValidationException::withMessages([
+                'email' => [trans($status)],
+            ]);
         }
 
-        throw ValidationException::withMessages([
-            'email' => [trans($status)],
-        ]);
+        return back()->with('status', 'Si el correo tiene una cuenta, te enviamos un enlace para restablecer tu contraseña.');
     }
 }

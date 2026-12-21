@@ -14,7 +14,8 @@ class CustomerController extends Controller
 
     public function show($id)
     {
-        $customer = Customer::find($id);
+        $customer = Customer::findOrFail($id);
+        \App\Services\AuditLogger::record('customer.viewed', $customer);
 
         $loans = (new GetCustomerLoansAction)->execute($id);
 

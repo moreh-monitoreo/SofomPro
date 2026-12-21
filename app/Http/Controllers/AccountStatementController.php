@@ -18,6 +18,8 @@ class AccountStatementController extends Controller
         $path = $statement->documentation?->path;
         abort_unless($path && $disk->exists($path), 404, 'El estado de cuenta no se encuentra en el almacenamiento.');
 
+        \App\Services\AuditLogger::record('statement.downloaded', $statement, $statement->loan_id, note: $statement->period_start->format('Y-m'));
+
         $name = 'estado-de-cuenta-'.$statement->period_start->format('Y-m').'.pdf';
 
         return response($disk->get($path), 200, [

@@ -29,6 +29,8 @@ class RunDailyTasks extends Command
         'complaints:alerts' => 'Quejas de la UNE por vencer',
         'pld:refresh-lists' => 'Listas de PLD (OFAC, ONU y 69-B del SAT) y nuevo cotejo de clientes',
         'pld:kyc-reviews' => 'Expedientes de clientes por actualizar y avisos pendientes del comité de cumplimiento',
+        'audit:verify' => 'Integridad de la bitácora de auditoría (cadena de hashes)',
+        'backup:database' => 'Respaldo diario de la base de datos',
     ];
 
     public function handle(DailyTasks $daily): int

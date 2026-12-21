@@ -29,6 +29,23 @@ class GenerateLoanDocumentsAction
     public const ANNUAL_RATE_PERSONAL = 79.56;
     public const DEFAULT_OPENING_FEE = 3;
 
+    /** Tasa moratoria y penalización por liquidación anticipada que vienen escritas en las plantillas (cláusulas octava y novena). */
+    private const TEMPLATE_MORATORY_RATE = 42.0;
+    private const TEMPLATE_EARLY_PAYOFF_PENALTY = 3.0;
+
+    /** Número de registro en el RECA de CONDUSEF de cada contrato (también viene en el encabezado de las plantillas). */
+    public const RECA = [
+        'NORMAL' => '17405-140-044349/01-02081-0826',
+        'FUNERARIO' => '17405-140-044657/01-02617-1026',
+    ];
+
+    public static function reca(?string $type): string
+    {
+        $type = $type === 'FUNERARIO' ? 'FUNERARIO' : 'NORMAL';
+
+        return (string) (config("promas.reca.{$type}") ?: self::RECA[$type]);
+    }
+
     /** Tasa anual vigente del producto (configurable en el panel de administración). */
     public static function annualRate(?string $type): float
     {
@@ -98,6 +115,18 @@ class GenerateLoanDocumentsAction
         }
         $common += $rateTexts;
 
+        // La tasa moratoria y la penalización también se configuran por producto: el contrato debe decir lo mismo que se cobra
+        if (abs($product->moratory_rate - self::TEMPLATE_MORATORY_RATE) > 0.001) {
+            $common += [
+                'tasa anual equivalente al 42.0%' => 'tasa anual equivalente al ' . self::pct($product->moratory_rate) . '%',
+                'tasa de interés mensual fija del 3.5%' => 'tasa de interés mensual fija del ' . self::pct($product->moratory_rate / 12) . '%',
+            ];
+        }
+        if (abs($product->early_payoff_penalty - self::TEMPLATE_EARLY_PAYOFF_PENALTY) > 0.001) {
+            $common['penalización del 3% (tres por ciento)'] = 'penalización del ' . self::pct($product->early_payoff_penalty) . '%';
+        }
+        $calculatedAt = Carbon::now()->format('d/m/Y');
+
         $documents = [];
 
         if ($guarantee) {
@@ -110,17 +139,36 @@ class GenerateLoanDocumentsAction
             'XXX MESES' => $term . ' MESES',
             'Fecha límite de pago: ___________________' => 'Fecha límite de pago: ' . ($schedule['rows'][0]['date'] ?? ''),
             'Número: _____________________' => "Número: {$folio}",
+            // El estado de cuenta corta el último día de cada mes (ver AccountStatements)
+            'Fecha de corte: _____________________' => 'Fecha de corte: último día de cada mes',
         ], [
             '/^ORDINARIA:\s*[\d.]+%$/u' => 'ORDINARIA: ' . self::pct($annual) . '%',
+            '/^MORATORIA:\s*[\d.]+%$/u' => 'MORATORIA: ' . self::pct($product->moratory_rate) . '%',
+            '/^Para fines informativos y de comparación\.?$/u' => "Para fines informativos y de comparación. Fecha de cálculo: {$calculatedAt}",
+            '/^Registro de Contratos de Adhesión Núm\.:\s*$/u' => 'Registro de Contratos de Adhesión Núm.: ' . self::reca($loan->type),
             '/^Comisión por Apertura:\s*[\d.]+\s*%$/u' => 'Comisión por Apertura: ' . self::pct($fee) . ' %',
             // CAT (sin IVA) de este crédito: depende del plazo y de la comisión, no puede ir fijo en la plantilla
             '/^\d+(\.\d+)?\s*%$/u' => number_format($schedule['cat_sin_iva'], 1, '.', '') . '%',
-        ], function (DOMXPath $xp) use ($amount, $schedule) {
+        ], function (DOMXPath $xp) use ($amount, $schedule, $product) {
             // Monto de crédito y monto total a pagar, con comisión e impuestos (dos líneas en blanco consecutivas)
             $values = [number_format($amount, 2), number_format($schedule['total_to_pay'], 2)];
             foreach ($xp->query('//w:p') as $p) {
                 if ($values && preg_match('/^_{5,}$/', trim($this->paragraphText($p)))) {
                     $this->setParagraphText($p, '$' . array_shift($values));
+                }
+            }
+
+            // Comisiones relevantes: además de la apertura, la penalización por liquidar antes del plazo mínimo
+            // (cláusula novena), que antes no aparecía en la carátula aunque el sistema la cobra
+            $penalty = $product->min_forced_months > 0 && $product->early_payoff_penalty > 0
+                ? 'Liquidación anticipada antes de ' . $product->min_forced_months . ' meses: ' . self::pct($product->early_payoff_penalty) . ' % sobre el saldo insoluto de capital, más IVA'
+                : 'Liquidación anticipada: sin penalización';
+            foreach ($xp->query('//w:p') as $p) {
+                if (str_starts_with(trim($this->paragraphText($p)), 'Comisión por Apertura:')) {
+                    $line = $p->cloneNode(true);
+                    $this->setParagraphText($line, $penalty);
+                    $p->parentNode->insertBefore($line, $p->nextSibling);
+                    break;
                 }
             }
         });

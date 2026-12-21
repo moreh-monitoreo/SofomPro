@@ -4,7 +4,11 @@ namespace App\Providers;
 
 use Google\Cloud\Storage\StorageClient;
 use Illuminate\Filesystem\FilesystemAdapter;
+use Illuminate\Foundation\Events\DiagnosingHealth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rules\Password;
 use Illuminate\Support\Facades\Vite;
 use Illuminate\Support\ServiceProvider;
 use League\Flysystem\Config;
@@ -32,6 +36,18 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Vite::prefetch(concurrency: 3);
+
+        // Contraseñas: al menos 12 caracteres con mayúsculas, minúsculas y números (alta, cambio y restablecimiento)
+        Password::defaults(fn () => Password::min(12)->letters()->mixedCase()->numbers());
+
+        // Bitácora de accesos: inicios de sesión, intentos fallidos, bloqueos, cierres y restablecimientos
+        Event::subscribe(\App\Services\Auditing\AuthenticationAuditSubscriber::class);
+
+        // /up (monitoreo de disponibilidad) responde 500 si la base de datos no contesta, no solo si PHP arranca
+        Event::listen(DiagnosingHealth::class, function () {
+            DB::connection()->getPdo();
+            DB::select('select 1');
+        });
 
         Storage::extend('gcs', function ($app, array $config) {
             $client = new StorageClient(array_filter([

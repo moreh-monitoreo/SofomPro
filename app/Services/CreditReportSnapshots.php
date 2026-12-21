@@ -54,6 +54,17 @@ class CreditReportSnapshots
         $future = $this->ledger->future($details, $end)->sum(fn (PaymentDetail $d) => $d->remainingTotal());
         $balance = $closed ? 0.0 : round($pastDue + $future, 2);
 
+        // Con una aclaración abierta al cierre, lo vencido no se reporta como vencido hasta que la UNE la resuelva
+        $inClarification = ! $closed && $loan->complaints()
+            ->where('type', 'aclaracion')
+            ->where('received_at', '<=', $end->copy()->endOfDay())
+            ->where(fn ($q) => $q->whereNull('responded_at')->orWhere('responded_at', '>', $end->copy()->endOfDay()))
+            ->exists();
+        if ($inClarification) {
+            $pastDue = 0.0;
+            $days = 0;
+        }
+
         $lastPayment = LoanPayment::where('loan_id', $loan->id)->whereNull('reverted_at')->where('paid_at', '<=', $end)->max('paid_at');
         $customer = $loan->customer;
         $address = $customer?->addresses->sortByDesc('id')->first();
@@ -68,9 +79,10 @@ class CreditReportSnapshots
             'installments_total' => $details->count(),
             'current_balance' => max($balance, 0),
             'past_due_amount' => $pastDue,
-            'past_due_installments' => $closed ? 0 : $exigible->filter(fn ($d) => $d->remainingTotal() > 0)->count(),
+            'past_due_installments' => $closed || $inClarification ? 0 : $exigible->filter(fn ($d) => $d->remainingTotal() > 0)->count(),
             'days_past_due' => max($days, 0),
             'mop' => $closed ? '01' : CreditReportSnapshot::mopFor(max($days, 0), $exigible->isNotEmpty()),
+            'in_clarification' => $inClarification,
             'opened_at' => Carbon::parse($loan->disbursed_at ?? $loan->approved_at)->toDateString(),
             'last_payment_at' => $lastPayment ? Carbon::parse($lastPayment)->toDateString() : null,
             'closed_at' => $closed ? Carbon::parse($loan->paid_at)->toDateString() : null,

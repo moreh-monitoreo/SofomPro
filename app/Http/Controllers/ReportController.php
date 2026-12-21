@@ -50,12 +50,14 @@ class ReportController extends Controller
 
         $rows = \App\Models\CreditReportSnapshot::with('loan:id,folio')->whereDate('period', $period)->orderBy('loan_id')->get();
 
+        \App\Services\AuditLogger::record('data.exported', after: ['rows' => count($rows)], note: 'Base mensual para Buró o Círculo de Crédito');
+
         return response()->streamDownload(function () use ($rows) {
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF");
             fputcsv($out, ['Periodo', 'Crédito', 'Nombre', 'Segundo nombre', 'Apellido paterno', 'Apellido materno', 'RFC', 'CURP', 'Nacimiento',
                 'Domicilio', 'Colonia', 'Municipio', 'Estado', 'C.P.', 'Estatus', 'Fecha de apertura', 'Monto del crédito', 'Pago mensual', 'Número de pagos',
-                'Saldo actual', 'Saldo vencido', 'Pagos vencidos', 'Días de atraso', 'MOP', 'Último pago', 'Fecha de cierre']);
+                'Saldo actual', 'Saldo vencido', 'Pagos vencidos', 'Días de atraso', 'MOP', 'Último pago', 'Fecha de cierre', 'En aclaración']);
             foreach ($rows as $r) {
                 $b = $r->borrower;
                 $a = $b['address'] ?? [];
@@ -66,6 +68,7 @@ class ReportController extends Controller
                     $r->account_status, $r->opened_at->toDateString(), number_format($r->credit_amount, 2, '.', ''), number_format($r->installment_amount, 2, '.', ''),
                     $r->installments_total, number_format($r->current_balance, 2, '.', ''), number_format($r->past_due_amount, 2, '.', ''),
                     $r->past_due_installments, $r->days_past_due, $r->mop, $r->last_payment_at?->toDateString(), $r->closed_at?->toDateString(),
+                    $r->in_clarification ? 'Sí' : 'No',
                 ]);
             }
             fclose($out);
@@ -75,6 +78,8 @@ class ReportController extends Controller
     public function exportAging(PortfolioReport $report): StreamedResponse
     {
         $rows = $report->aging()['rows'];
+
+        \App\Services\AuditLogger::record('data.exported', after: ['rows' => count($rows)], note: 'Antigüedad de saldos de la cartera');
 
         return response()->streamDownload(function () use ($rows) {
             $out = fopen('php://output', 'w');

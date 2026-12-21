@@ -24,6 +24,9 @@ return Application::configure(basePath: dirname(__DIR__))
         // Tareas diarias (recordatorios de pago, promesas, reporte de vencidos) disparadas por la primera visita del día
         $middleware->append(\App\Http\Middleware\RunDailyTasksWhenDue::class);
 
+        // Cabeceras de seguridad (clickjacking, tipo de contenido, referer, HSTS en producción)
+        $middleware->append(\App\Http\Middleware\SecurityHeaders::class);
+
         $middleware->web(append: [
             \App\Http\Middleware\EnsureUserIsActive::class,
             \App\Http\Middleware\HandleInertiaRequests::class,

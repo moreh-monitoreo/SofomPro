@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Http\Responses\JsonResponse;
+use App\Mail\ComplaintAnswered;
+use App\Mail\ComplaintReceived;
 use App\Models\Complaint;
 use App\Models\Customer;
 use App\Models\Loan;
@@ -11,6 +13,7 @@ use App\Support\BusinessDays;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -130,8 +133,14 @@ class ComplaintController extends Controller
             'folio' => $complaint->folio,
             'resolution' => $complaint->resolution,
             'amount_refunded' => $complaint->amount_refunded,
-            'on_time' => $complaint->responded_at->startOfDay()->lte($complaint->due_at),
+            'on_time' => $complaint->responded_at->copy()->startOfDay()->lte($complaint->due_at),
         ]);
+
+        // La respuesta se le hace llegar al cliente por escrito (correo); si no hay correo, el equipo la entrega por otro medio
+        $notified = $this->notify($complaint, new ComplaintAnswered($complaint));
+        if (! $notified) {
+            return JsonResponse::success($this->present($complaint), "Se registró la respuesta del folio {$complaint->folio}. El cliente no tiene correo o no se pudo enviar: entrégale la respuesta por escrito.");
+        }
 
         return JsonResponse::success($this->present($complaint), "Se registró la respuesta del folio {$complaint->folio}.");
     }
@@ -146,6 +155,8 @@ class ComplaintController extends Controller
         $to = $from->copy()->addMonths(3)->subDay()->endOfDay();
 
         $rows = Complaint::with('loan:id,folio')->whereBetween('received_at', [$from, $to])->orderBy('received_at')->get();
+
+        \App\Services\AuditLogger::record('data.exported', after: ['rows' => count($rows)], note: 'Quejas de la UNE (trimestral)');
 
         return response()->streamDownload(function () use ($rows) {
             $out = fopen('php://output', 'w');
@@ -201,7 +212,28 @@ class ComplaintController extends Controller
             'due_at' => $complaint->due_at->toDateString(),
         ]);
 
+        // Acuse de recibo con folio y fecha límite (cláusula de aclaraciones del contrato)
+        $this->notify($complaint, new ComplaintReceived($complaint));
+
         return $complaint;
+    }
+
+    /** Envía un correo al cliente de la queja; un fallo de correo no impide registrarla. */
+    private function notify(Complaint $complaint, \Illuminate\Mail\Mailable $mail): bool
+    {
+        if (blank($complaint->email)) {
+            return false;
+        }
+
+        try {
+            Mail::to($complaint->email)->send($mail);
+
+            return true;
+        } catch (\Throwable $e) {
+            report($e);
+
+            return false;
+        }
     }
 
     public static function present(Complaint $c): array

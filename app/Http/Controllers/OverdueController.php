@@ -44,6 +44,8 @@ class OverdueController extends Controller
         $user = $request->user();
         $rows = $this->rows($portfolio, self::onlyAssigned($user) || $request->boolean('mine') ? $user->id : null);
 
+        \App\Services\AuditLogger::record('data.exported', after: ['rows' => count($rows)], note: 'Cartera vencida');
+
         return response()->streamDownload(function () use ($rows) {
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF");
