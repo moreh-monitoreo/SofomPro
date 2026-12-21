@@ -93,13 +93,13 @@ class PldScreening
         $curp = strtoupper((string) $customer->curp);
         $tokens = NameNormalizer::tokens(implode(' ', [$customer->name, $customer->second_name, $customer->last_name, $customer->maiden_name]));
         $birthYear = $customer->birthday ? Carbon::parse($customer->birthday)->year : null;
-        $threshold = (float) config('promas.pld.match_threshold', 0.85);
+        $threshold = (float) app(PldSettings::class)->get('match_threshold');
 
         $results = [];
         foreach ($data['entries'] as $id => $entry) {
             if ($curp !== '' && $entry['curp'] && $entry['curp'] === $curp) {
                 $results[$id] = [$entry, 1.0, 'curp'];
-            } elseif ($rfc !== '' && $entry['rfc'] && strtoupper(substr($entry['rfc'], 0, 10)) === substr($rfc, 0, 10)) {
+            } elseif ($rfc !== '' && $entry['rfc'] && $this->sameRfc($entry, $rfc)) {
                 $results[$id] = [$entry, 1.0, 'rfc'];
             }
         }
@@ -130,6 +130,20 @@ class PldScreening
         }
 
         return array_values($results);
+    }
+
+    /**
+     * Las listas internacionales a veces traen el RFC sin homoclave, así que basta con los primeros 10 caracteres.
+     * La 69-B del SAT siempre lo trae completo: ahí se exige el RFC idéntico para no señalar a homónimos.
+     */
+    private function sameRfc(array $entry, string $rfc): bool
+    {
+        $listed = strtoupper($entry['rfc']);
+        if ($entry['source'] === 'SAT69B') {
+            return $listed === $rfc;
+        }
+
+        return substr($listed, 0, 10) === substr($rfc, 0, 10);
     }
 
     /**
@@ -175,7 +189,8 @@ class PldScreening
         WatchlistEntry::query()->select(['id', 'source', 'name', 'normalized_name', 'aliases', 'birth_years', 'rfc', 'curp'])
             ->chunkById(2000, function ($chunk) use (&$entries, &$index) {
                 foreach ($chunk as $e) {
-                    $names = collect([$e->normalized_name])->merge($e->aliases ?? [])
+                    // La 69-B es fiscal: se coteja solo por RFC (por nombre saldrían homónimos y empresas)
+                    $names = $e->source === 'SAT69B' ? [] : collect([$e->normalized_name])->merge($e->aliases ?? [])
                         ->map(fn ($n) => NameNormalizer::tokens($n))->filter(fn ($t) => count($t) >= 2)->values()->all();
                     $entries[$e->id] = [
                         'id' => $e->id, 'source' => $e->source, 'name' => $e->name, 'names' => $names,

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\LoanPayment;
 use App\Models\LoanProduct;
 use App\Services\LoanCalculator;
 use Illuminate\Http\Request;
@@ -115,6 +116,8 @@ class AuthSiteController extends Controller
                 'workAreas' => config('catalogs.work_areas'),
                 'mainActivities' => config('catalogs.main_activities'),
                 'pldActivities' => config('catalogs.pld_activities'),
+                'fundsSources' => config('catalogs.funds_sources'),
+                'paymentMethods' => collect(RequestCreditController::PROFILE_PAYMENT_METHODS)->mapWithKeys(fn ($m) => [$m => LoanPayment::METHODS[$m]]),
             ],
         ]);
     }

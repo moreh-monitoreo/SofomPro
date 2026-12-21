@@ -9,7 +9,7 @@ class Customer extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['user_id', 'status_id', 'email', 'phone', 'name', 'second_name', 'last_name', 'maiden_name', 'gender', 'birthday', 'state', 'country', 'rfc', 'curp', 'civil_status', 'level_study', 'own_car', 'economic_dependents', 'privacy_accepted_at', 'credit_check_authorized_at', 'consent_version', 'consent_ip', 'consent_user_agent', 'clabe', 'is_pep', 'pep_details', 'risk_level', 'risk_factors', 'risk_evaluated_at', 'wants_invoice', 'tax_name', 'tax_regime', 'tax_zip', 'cfdi_use'];
+    protected $fillable = ['user_id', 'status_id', 'email', 'phone', 'name', 'second_name', 'last_name', 'maiden_name', 'gender', 'birthday', 'state', 'country', 'rfc', 'curp', 'civil_status', 'level_study', 'own_car', 'economic_dependents', 'privacy_accepted_at', 'credit_check_authorized_at', 'consent_version', 'consent_ip', 'consent_user_agent', 'clabe', 'is_pep', 'pep_details', 'risk_level', 'risk_factors', 'risk_evaluated_at', 'wants_invoice', 'tax_name', 'tax_regime', 'tax_zip', 'cfdi_use', 'funds_source', 'owner_is_self', 'beneficial_owner', 'expected_monthly_amount', 'expected_monthly_operations', 'expected_payment_method', 'kyc_reviewed_at', 'kyc_reviewed_by'];
 
     // Nunca se serializa; el administrador la consulta solo desde el detalle del préstamo
 
@@ -20,6 +20,9 @@ class Customer extends Model
         'wants_invoice' => 'boolean',
         'risk_factors' => 'array',
         'risk_evaluated_at' => 'datetime',
+        'owner_is_self' => 'boolean',
+        'expected_monthly_amount' => 'float',
+        'kyc_reviewed_at' => 'datetime',
     ];
 
     protected $appends = ['full_name'];

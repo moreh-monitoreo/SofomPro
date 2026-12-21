@@ -11,11 +11,18 @@ use RuntimeException;
  * Carga de listas de personas sancionadas o bloqueadas:
  * - OFAC (lista SDN de EE. UU., solo personas físicas, con sus alias) y ONU (lista consolidada del Consejo de
  *   Seguridad): son públicas y se descargan solas.
+ * - Lista 69-B del SAT (contribuyentes con operaciones inexistentes, presuntos y definitivos): pública, se descarga sola.
  * - Personas Bloqueadas de la UIF: el oficial de cumplimiento la sube en CSV (no es pública).
  * Cada carga reemplaza la lista anterior de la misma fuente.
  */
 class WatchlistImporter
 {
+    /** Listas públicas que se descargan solas, con el método que las carga. */
+    public const AUTOMATIC = ['OFAC' => 'importOfac', 'ONU' => 'importUn', 'SAT69B' => 'importSat69b'];
+
+    /** Situaciones de la lista 69-B que siguen señaladas (normalizadas). */
+    private const SAT_69B_LISTED = ['PRESUNTO', 'DEFINITIVO'];
+
     /** Actualiza las listas públicas si la última carga correcta es más vieja que refresh_hours. */
     public function refreshIfDue(): array
     {
@@ -24,12 +31,23 @@ class WatchlistImporter
         }
         $hours = (int) config('promas.pld.refresh_hours', 20);
         $results = [];
-        foreach (['OFAC' => 'importOfac', 'ONU' => 'importUn'] as $source => $method) {
+        foreach (self::AUTOMATIC as $source => $method) {
             $last = DB::table('watchlist_imports')->where('source', $source)->where('status', 'ok')->max('created_at');
             if ($last && now()->diffInHours($last, true) < $hours) {
                 continue;
             }
             $results[$source] = $this->run($source, fn () => $this->{$method}());
+        }
+
+        return $results;
+    }
+
+    /** Descarga ya todas las listas públicas (botón del oficial o --force). */
+    public function importAll(?int $userId = null): array
+    {
+        $results = [];
+        foreach (self::AUTOMATIC as $source => $method) {
+            $results[$source] = $this->run($source, fn () => $this->{$method}(), $userId);
         }
 
         return $results;
@@ -119,12 +137,61 @@ class WatchlistImporter
     }
 
     /**
+     * Lista del artículo 69-B del CFF (contribuyentes que facturan operaciones inexistentes). Es pública y viene en
+     * CSV (Windows-1252) con unas líneas de título antes de los encabezados. Solo se guardan los que siguen en
+     * situación "Presunto" o "Definitivo"; los "Desvirtuado" y "Sentencia favorable" ya no están señalados.
+     */
+    public function importSat69b(?string $csv = null): int
+    {
+        $csv ??= $this->download(config('promas.pld.sat_69b_url'));
+        if (! mb_check_encoding($csv, 'UTF-8')) {
+            $csv = mb_convert_encoding($csv, 'UTF-8', 'Windows-1252');
+        }
+
+        return $this->replace('SAT69B', $this->sat69bEntries($csv));
+    }
+
+    /** @return \Generator<int, array> */
+    private function sat69bEntries(string $csv): \Generator
+    {
+        $columns = null;
+        foreach ($this->csvRows($csv) as $row) {
+            if ($columns === null) {
+                $header = array_map(fn ($h) => NameNormalizer::normalize($h), $row);
+                if (in_array('RFC', $header, true)) {
+                    $find = fn (string $prefix) => collect($header)->search(fn ($h) => str_starts_with($h, $prefix));
+                    $columns = ['rfc' => array_search('RFC', $header, true), 'name' => $find('NOMBRE'), 'status' => $find('SITUACION')];
+                    if (in_array(false, $columns, true)) {
+                        throw new RuntimeException('La lista 69-B no tiene las columnas esperadas (RFC, nombre y situación).');
+                    }
+                }
+
+                continue;
+            }
+
+            $rfc = strtoupper(preg_replace('/[^A-Za-z0-9&Ñ]/u', '', $row[$columns['rfc']] ?? ''));
+            $status = trim($row[$columns['status']] ?? '');
+            if ($rfc === '' || ! in_array(NameNormalizer::normalize($status), self::SAT_69B_LISTED, true)) {
+                continue;
+            }
+            yield $this->entry('SAT69B', $rfc, trim($row[$columns['name']] ?? $rfc), [], [
+                'rfc' => mb_substr($rfc, 0, 13),
+                'program' => "Art. 69-B CFF: {$status}",
+            ]);
+        }
+
+        if ($columns === null) {
+            throw new RuntimeException('La lista 69-B no tiene el formato esperado.');
+        }
+    }
+
+    /**
      * Lista de Personas Bloqueadas en CSV con encabezados. Columnas reconocidas: nombre (obligatoria), rfc, curp,
      * fecha_nacimiento (AAAA-MM-DD o el año), alias (separados por "|"), id.
      */
     public function importUif(string $csv): int
     {
-        $rows = $this->csvRows($csv);
+        $rows = iterator_to_array($this->csvRows($csv), false);
         $header = array_map(fn ($h) => strtolower(trim(NameNormalizer::normalize($h))), array_shift($rows) ?? []);
         $col = fn (string $name) => array_search(strtolower($name), $header, true);
         $nameCol = $col('nombre');
@@ -173,26 +240,52 @@ class WatchlistImporter
         ];
     }
 
-    /** Reemplaza la lista de la fuente: actualiza las que siguen, agrega las nuevas y quita las que ya no están. */
-    private function replace(string $source, array $entries): int
+    /**
+     * Reemplaza la lista de la fuente: actualiza las que siguen, agrega las nuevas y quita las que ya no están.
+     * Guarda de 500 en 500 conforme llegan (la 69-B trae más de 10 mil) y, si llega vacía, conserva la anterior.
+     *
+     * @param  iterable<array>  $entries
+     */
+    private function replace(string $source, iterable $entries): int
     {
-        if (! $entries) {
-            throw new RuntimeException("La lista {$source} llegó vacía; se conserva la anterior.");
-        }
+        $keep = DB::transaction(function () use ($source, $entries) {
+            $keep = [];
+            $chunk = [];
+            $flush = function () use (&$chunk) {
+                if ($chunk) {
+                    WatchlistEntry::upsert($chunk, ['source', 'external_id'], ['name', 'normalized_name', 'aliases', 'birth_years', 'rfc', 'curp', 'program', 'updated_at']);
+                    $chunk = [];
+                }
+            };
 
-        DB::transaction(function () use ($source, $entries) {
-            foreach (array_chunk($entries, 500) as $chunk) {
-                WatchlistEntry::upsert($chunk, ['source', 'external_id'], ['name', 'normalized_name', 'aliases', 'birth_years', 'rfc', 'curp', 'program', 'updated_at']);
+            foreach ($entries as $entry) {
+                if (isset($keep[$entry['external_id']])) {
+                    continue;
+                }
+                $keep[$entry['external_id']] = true;
+                $chunk[] = $entry;
+                if (count($chunk) === 500) {
+                    $flush();
+                }
             }
-            $keep = array_column($entries, 'external_id');
-            WatchlistEntry::where('source', $source)->get(['id', 'external_id'])
-                ->reject(fn ($e) => in_array($e->external_id, $keep, true))
-                ->chunk(500)->each(fn ($stale) => WatchlistEntry::whereIn('id', $stale->pluck('id'))->delete());
+            $flush();
+
+            if (! $keep) {
+                throw new RuntimeException("La lista {$source} llegó vacía; se conserva la anterior.");
+            }
+
+            $stale = WatchlistEntry::where('source', $source)->pluck('external_id', 'id')
+                ->reject(fn ($externalId) => isset($keep[$externalId]))->keys();
+            foreach ($stale->chunk(500) as $ids) {
+                WatchlistEntry::whereIn('id', $ids->all())->delete();
+            }
+
+            return $keep;
         });
 
         app(PldScreening::class)->flushCache();
 
-        return count($entries);
+        return count($keep);
     }
 
     /** "GUZMAN LOERA, Joaquin" → "Joaquin GUZMAN LOERA" */
@@ -220,21 +313,25 @@ class WatchlistImporter
         return $response->body();
     }
 
-    /** @return list<list<string>> */
-    private function csvRows(string $csv): array
+    /**
+     * Renglones del CSV uno por uno (las listas pesan varios MB: armarlas completas en memoria no cabe).
+     *
+     * @return \Generator<int, list<string>>
+     */
+    private function csvRows(string $csv): \Generator
     {
-        $csv = preg_replace('/^\xEF\xBB\xBF/', '', $csv);
         $handle = fopen('php://temp', 'r+');
-        fwrite($handle, $csv);
+        fwrite($handle, preg_replace('/^\xEF\xBB\xBF/', '', $csv));
+        unset($csv);
         rewind($handle);
-        $rows = [];
-        while (($row = fgetcsv($handle, 0, ',', '"', '')) !== false) {
-            if ($row !== [null]) {
-                $rows[] = $row;
+        try {
+            while (($row = fgetcsv($handle, 0, ',', '"', '')) !== false) {
+                if ($row !== [null]) {
+                    yield $row;
+                }
             }
+        } finally {
+            fclose($handle);
         }
-        fclose($handle);
-
-        return $rows;
     }
 }

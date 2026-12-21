@@ -20,6 +20,9 @@ use Illuminate\Validation\Rule;
 class RequestCreditController extends Controller
 {
     /** Documentos que el cliente debe subir en su solicitud: campo => tipo guardado en el expediente. */
+    /** Formas de pago que el cliente puede declarar como habituales (perfil transaccional de PLD). */
+    public const PROFILE_PAYMENT_METHODS = ['TRANSFERENCIA', 'DEPOSITO', 'EFECTIVO', 'STRIPE'];
+
     public const REQUIRED_DOCUMENTS = [
         'ine_front' => 'INE (frente)',
         'ine_back' => 'INE (reverso)',
@@ -158,7 +161,22 @@ class RequestCreditController extends Controller
             'other_income' => 'nullable|numeric|min:0',
             'is_pep' => 'required|boolean',
             'pep_details' => 'nullable|required_if:is_pep,1,true|string|max:500',
+            // Perfil transaccional (PLD)
+            'funds_source' => ['required', Rule::in(config('catalogs.funds_sources'))],
+            'owner_is_self' => 'required|boolean',
+            'beneficial_owner' => 'nullable|required_if:owner_is_self,0,false|string|max:255',
+            'expected_payment_method' => ['required', Rule::in(self::PROFILE_PAYMENT_METHODS)],
+            'expected_monthly_operations' => 'required|integer|min:1|max:31',
+            'expected_monthly_amount' => 'nullable|numeric|min:0',
         ], [
+            'funds_source.required' => 'Indica de dónde saldrá el dinero para pagar el crédito.',
+            'funds_source.in' => 'Selecciona una opción de la lista.',
+            'owner_is_self.required' => 'Indica si los recursos con los que pagarás son tuyos.',
+            'beneficial_owner.required_if' => 'Indica el nombre de la persona dueña de los recursos y su relación contigo.',
+            'expected_payment_method.required' => 'Indica cómo pagarás normalmente.',
+            'expected_payment_method.in' => 'Selecciona una forma de pago de la lista.',
+            'expected_monthly_operations.required' => 'Indica cuántos pagos harás al mes.',
+            'expected_monthly_operations.min' => 'Harás al menos un pago al mes.',
             'is_pep.required' => 'Indica si tú o un familiar cercano ocupa o ocupó un cargo público.',
             'pep_details.required_if' => 'Indica quién ocupa el cargo público y cuál es.',
             'type.required' => 'Selecciona tu situación laboral.',
@@ -197,6 +215,15 @@ class RequestCreditController extends Controller
         // Declaración de persona políticamente expuesta (PLD)
         $customer->is_pep = $request->boolean('is_pep');
         $customer->pep_details = $customer->is_pep ? $request->pep_details : null;
+        $customer->forceFill([
+            'funds_source' => $request->funds_source,
+            'owner_is_self' => $request->boolean('owner_is_self'),
+            'beneficial_owner' => $request->boolean('owner_is_self') ? null : $request->beneficial_owner,
+            'expected_payment_method' => $request->expected_payment_method,
+            'expected_monthly_operations' => (int) $request->expected_monthly_operations,
+            'expected_monthly_amount' => $request->filled('expected_monthly_amount') ? $request->expected_monthly_amount : null,
+            'kyc_reviewed_at' => now(),
+        ]);
         $customer->save();
         $customer->status = $status;
 

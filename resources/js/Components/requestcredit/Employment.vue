@@ -144,6 +144,61 @@
                 />
             </div>
 
+            <!-- Perfil transaccional (PLD): con esto se detectan operaciones fuera de lo declarado -->
+            <h3 class="pt-2 text-base font-medium text-gray-900">¿Cómo pagarás tu crédito?</h3>
+            <div class="grid grid-cols-1 gap-6 sm:grid-cols-2">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700">
+                        ¿De dónde saldrá el dinero para pagar?
+                        <span class="text-red-500">*</span>
+                    </label>
+                    <select v-model="form.funds_source" @change="validateField('funds_source')" :class="selectClass(errors.funds_source)">
+                        <option value="">Seleccione una opción</option>
+                        <option v-for="source in catalogs.fundsSources" :key="source" :value="source">{{ source }}</option>
+                    </select>
+                    <span v-if="errors.funds_source" class="mt-1 text-sm text-red-600">{{ errors.funds_source }}</span>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700">
+                        ¿Cómo pagarás normalmente?
+                        <span class="text-red-500">*</span>
+                    </label>
+                    <select v-model="form.expected_payment_method" @change="validateField('expected_payment_method')" :class="selectClass(errors.expected_payment_method)">
+                        <option value="">Seleccione una forma de pago</option>
+                        <option v-for="(label, value) in catalogs.paymentMethods" :key="value" :value="value">{{ label }}</option>
+                    </select>
+                    <span v-if="errors.expected_payment_method" class="mt-1 text-sm text-red-600">{{ errors.expected_payment_method }}</span>
+                </div>
+                <FormInput
+                    v-model="form.expected_monthly_operations"
+                    label="¿Cuántos pagos harás al mes?"
+                    type="number"
+                    placeholder="Ej. 1"
+                    required
+                    :error="errors.expected_monthly_operations"
+                />
+                <FormInput
+                    v-model="form.expected_monthly_amount"
+                    label="Monto aproximado que pagarás al mes (opcional)"
+                    type="number"
+                    :error="errors.expected_monthly_amount"
+                />
+                <div class="md:col-span-2">
+                    <label class="block text-sm font-medium text-gray-700">
+                        ¿El dinero con el que pagarás es tuyo?
+                        <span class="text-red-500">*</span>
+                    </label>
+                    <div class="mt-2 flex gap-6">
+                        <label class="flex items-center gap-2 text-sm"><input v-model="form.owner_is_self" type="radio" value="1" @change="validateField('owner_is_self')" /> Sí, es mío</label>
+                        <label class="flex items-center gap-2 text-sm"><input v-model="form.owner_is_self" type="radio" value="0" @change="validateField('owner_is_self')" /> No, es de otra persona</label>
+                    </div>
+                    <span v-if="errors.owner_is_self" class="mt-1 text-sm text-red-600">{{ errors.owner_is_self }}</span>
+                    <div v-if="form.owner_is_self === '0'" class="mt-3">
+                        <FormInput v-model="form.beneficial_owner" label="Nombre de esa persona y su relación contigo" required :error="errors.beneficial_owner" />
+                    </div>
+                </div>
+            </div>
+
             <div class="flex justify-between mt-4">
                 <button
                     type="button"
@@ -185,7 +240,7 @@ export default {
     setup(props, { emit }) {
         const requestCreditStore = useRequestCreditStore();
         // Los catálogos vienen del servidor (config/catalogs.php), que valida contra las mismas listas
-        const catalogs = usePage().props.catalogs ?? { workAreas: [], mainActivities: [], pldActivities: [] };
+        const catalogs = usePage().props.catalogs ?? { workAreas: [], mainActivities: [], pldActivities: [], fundsSources: [], paymentMethods: {} };
         const form = ref({ ...requestCreditStore.employmentInfo });
         const errors = ref({});
 
@@ -231,6 +286,21 @@ export default {
                         errors.value[field] = 'Indica quién ocupa el cargo y cuál es';
                     }
                     break;
+                case 'owner_is_self':
+                    if (form.value.owner_is_self !== '0' && form.value.owner_is_self !== '1') {
+                        errors.value[field] = 'Selecciona una opción';
+                    }
+                    break;
+                case 'beneficial_owner':
+                    if (form.value.owner_is_self === '0' && !String(form.value.beneficial_owner || '').trim()) {
+                        errors.value[field] = 'Indica el nombre y la relación contigo';
+                    }
+                    break;
+                case 'expected_monthly_operations':
+                    if (!/^\d{1,2}$/.test(String(form.value[field] ?? '')) || Number(form.value[field]) < 1 || Number(form.value[field]) > 31) {
+                        errors.value[field] = 'Captura un número de 1 a 31';
+                    }
+                    break;
                 case 'monthly_expenses':
                     if (form.value[field] === '' || form.value[field] === null || Number(form.value[field]) < 0) {
                         errors.value[field] = 'Este campo es requerido';
@@ -244,7 +314,7 @@ export default {
         };
 
         const validateForm = () => {
-            const requiredFields = ['type', 'area', 'main_activity', 'pld_activity', 'company', 'job', 'seniority_working', 'phone', 'imss', 'insurance_major_medical_expenses', 'monthly_income', 'monthly_expenses', 'other_income', 'is_pep', 'pep_details'];
+            const requiredFields = ['type', 'area', 'main_activity', 'pld_activity', 'company', 'job', 'seniority_working', 'phone', 'imss', 'insurance_major_medical_expenses', 'monthly_income', 'monthly_expenses', 'other_income', 'is_pep', 'pep_details', 'funds_source', 'expected_payment_method', 'expected_monthly_operations', 'owner_is_self', 'beneficial_owner'];
             requiredFields.forEach(field => validateField(field));
             return !Object.values(errors.value).some(error => error !== '');
         };

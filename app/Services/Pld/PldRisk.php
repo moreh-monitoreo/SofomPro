@@ -12,7 +12,7 @@ use App\Models\PldMatch;
  * propuesta inicial configurable; el oficial de cumplimiento debe validarlos contra el manual de PLD de la SOFOM.
  *
  * Alto directo: persona políticamente expuesta (o familiar) o coincidencia confirmada en listas.
- * Puntos: actividad vulnerable (2), monto alto (1), estado de mayor riesgo (1), varios pagos en efectivo (1),
+ * Puntos: actividad vulnerable (2), recursos de un tercero (2), monto alto (1), estado de mayor riesgo (1), varios pagos en efectivo (1),
  * alertas inusuales previas (2). 0–1 bajo, 2–3 medio, 4 o más alto.
  */
 class PldRisk
@@ -23,7 +23,7 @@ class PldRisk
     public function evaluate(Customer $customer, ?Loan $loan = null, bool $save = true): array
     {
         $customer->loadMissing('employment', 'addresses');
-        $config = config('promas.pld');
+        $config = app(PldSettings::class)->all();
         $factors = [];
         $points = 0;
         $forceHigh = false;
@@ -41,6 +41,11 @@ class PldRisk
         if ($activity && $activity !== 'Ninguna de las anteriores') {
             $points += 2;
             $factors[] = "Actividad vulnerable: {$activity}";
+        }
+
+        if ($customer->owner_is_self === false) {
+            $points += 2;
+            $factors[] = 'Los recursos son de otra persona'.($customer->beneficial_owner ? ": {$customer->beneficial_owner}" : '');
         }
 
         $amount = (float) ($loan?->amount ?? $customer->loans()->latest('id')->value('amount'));
@@ -87,6 +92,6 @@ class PldRisk
     /** Documentos adicionales que se piden a un cliente de riesgo alto. */
     public function extraDocuments(string $level): array
     {
-        return $level === 'alto' ? array_values(config('promas.pld.high_risk_documents', [])) : [];
+        return $level === 'alto' ? array_values(app(PldSettings::class)->get('high_risk_documents') ?? []) : [];
     }
 }

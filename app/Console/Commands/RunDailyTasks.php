@@ -27,7 +27,8 @@ class RunDailyTasks extends Command
         'credit-report:snapshot' => 'Foto de cartera del mes anterior para Buró o Círculo (solo la que falte)',
         'cfdi:process' => 'Facturación: global del mes anterior y timbrado de pendientes',
         'complaints:alerts' => 'Quejas de la UNE por vencer',
-        'pld:refresh-lists' => 'Listas de PLD (OFAC y ONU) y nuevo cotejo de clientes',
+        'pld:refresh-lists' => 'Listas de PLD (OFAC, ONU y 69-B del SAT) y nuevo cotejo de clientes',
+        'pld:kyc-reviews' => 'Expedientes de clientes por actualizar y avisos pendientes del comité de cumplimiento',
     ];
 
     public function handle(DailyTasks $daily): int

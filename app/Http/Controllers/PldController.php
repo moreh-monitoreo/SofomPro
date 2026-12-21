@@ -3,14 +3,17 @@
 namespace App\Http\Controllers;
 
 use App\Http\Responses\JsonResponse;
+use App\Models\ComplianceCommitteeMember;
 use App\Models\Customer;
 use App\Models\Loan;
 use App\Models\PldAlert;
 use App\Models\PldMatch;
 use App\Models\WatchlistEntry;
 use App\Services\AuditLogger;
+use App\Services\Pld\KycReviews;
 use App\Services\Pld\PldRisk;
 use App\Services\Pld\PldScreening;
+use App\Services\Pld\PldSettings;
 use App\Services\Pld\WatchlistImporter;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -22,7 +25,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 /** Bandeja del oficial de cumplimiento: coincidencias en listas, alertas, clientes de riesgo alto y listas. */
 class PldController extends Controller
 {
-    public function index()
+    public function index(PldSettings $settings, KycReviews $reviews)
     {
         $matches = PldMatch::with('customer:id,name,second_name,last_name,maiden_name,rfc,curp,birthday', 'entry:id,program,rfc,curp,birth_years')
             ->where('status', 'pendiente')->latest('id')->limit(200)->get()
@@ -81,10 +84,21 @@ class PldController extends Controller
             'highRisk' => $highRisk,
             'lists' => $lists,
             'alertTypes' => PldAlert::TYPES,
+            'kycDue' => $reviews->due()->take(200)->map(fn ($row) => [
+                'id' => $row['customer']->id,
+                'name' => $row['customer']->full_name,
+                'level' => $row['level'],
+                'last' => $row['last']->toDateString(),
+                'due_at' => $row['due_at']->toDateString(),
+                'loan_id' => $row['customer']->loans()->latest('id')->value('id'),
+            ])->values(),
+            'committeePending' => count(ComplianceCommitteeMember::pendingNotices((int) $settings->get('committee_notice_days'))),
+            'riskLevels' => PldRisk::LEVELS,
+            'settingsValidated' => $settings->status()['validated'],
             'config' => [
-                'relevant_usd' => config('promas.pld.relevant_usd'),
-                'usd_rate' => config('promas.pld.usd_rate'),
-                'threshold' => config('promas.pld.match_threshold'),
+                'relevant_usd' => $settings->get('relevant_usd'),
+                'usd_rate' => $settings->get('usd_rate'),
+                'threshold' => $settings->get('match_threshold'),
             ],
         ]);
     }
@@ -154,10 +168,7 @@ class PldController extends Controller
 
     public function refreshLists(Request $request, WatchlistImporter $importer, PldScreening $screening)
     {
-        $results = [
-            'OFAC' => $importer->run('OFAC', fn () => $importer->importOfac(), $request->user()->id),
-            'ONU' => $importer->run('ONU', fn () => $importer->importUn(), $request->user()->id),
-        ];
+        $results = $importer->importAll($request->user()->id);
         $found = collect($results)->contains('ok', true) ? $screening->screenActive() : 0;
 
         $summary = collect($results)->map(fn ($r, $s) => $r['ok'] ? "{$s}: {$r['entries']} personas" : "{$s}: error ({$r['error']})")->implode(' · ');
@@ -176,6 +187,18 @@ class PldController extends Controller
         $found = $screening->screenActive();
 
         return JsonResponse::success(['entries' => $result['entries'], 'new_matches' => $found], "Lista de Personas Bloqueadas cargada: {$result['entries']} personas. Coincidencias nuevas: {$found}.");
+    }
+
+    /** El oficial confirma que revisó y actualizó el expediente de identificación del cliente. */
+    public function reviewKyc(Request $request, Customer $customer, KycReviews $reviews)
+    {
+        $data = $request->validate(['note' => 'required|string|min:10|max:1000'], [
+            'note.required' => 'Anota qué revisaste o actualizaste del expediente.',
+            'note.min' => 'Describe con más detalle qué revisaste.',
+        ]);
+        $reviews->markReviewed($customer, $request->user()->id, $data['note']);
+
+        return JsonResponse::success(['id' => $customer->id], 'Expediente marcado como revisado. El grado de riesgo se recalculó.');
     }
 
     /** Alertas del periodo (insumo para los reportes a la UIF). */

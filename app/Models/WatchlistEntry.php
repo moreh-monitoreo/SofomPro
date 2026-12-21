@@ -10,6 +10,7 @@ class WatchlistEntry extends Model
     public const SOURCES = [
         'OFAC' => 'OFAC (EE. UU.)',
         'ONU' => 'Consejo de Seguridad de la ONU',
+        'SAT69B' => 'Lista 69-B del SAT (operaciones inexistentes)',
         'UIF' => 'Personas Bloqueadas (UIF)',
     ];
 

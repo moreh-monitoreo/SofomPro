@@ -34,6 +34,11 @@ class PldTest extends TestCase
         .'<INDIVIDUAL_DATE_OF_BIRTH><TYPE_OF_DATE>EXACT</TYPE_OF_DATE><YEAR>1971</YEAR></INDIVIDUAL_DATE_OF_BIRTH></INDIVIDUAL>'
         .'</INDIVIDUALS><ENTITIES/></CONSOLIDATED_LIST>';
 
+    public const SAT_69B = "\"Informacion actualizada al 31 de octubre de 2026\",,,\n"
+        ."Listado completo de contribuyentes (Articulo 69-B del CFF),,,\n"
+        ."No,RFC,Nombre del Contribuyente,Situacion del contribuyente\n"
+        ."1,AAA080808HL8,\"FACTURERA DEL NORTE, S.A. DE C.V.\",Definitivo\n";
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -47,6 +52,7 @@ class PldTest extends TestCase
             '*SDN.CSV' => Http::response(self::SDN),
             '*ALT.CSV' => Http::response(self::ALT),
             '*consolidated.xml' => Http::response(self::UN),
+            '*Listado_Completo_69-B.csv' => Http::response(self::SAT_69B),
         ]);
     }
 
@@ -224,7 +230,7 @@ class PldTest extends TestCase
 
         $this->actingAs($advisor)->get('/pld')->assertForbidden();
         $this->actingAs($officer)->get('/pld')->assertOk()
-            ->assertInertia(fn ($page) => $page->component('Pld/Index')->has('alerts', 1)->has('lists', 3));
+            ->assertInertia(fn ($page) => $page->component('Pld/Index')->has('alerts', 1)->has('lists', 4));
 
         $this->actingAs($officer)->postJson("/pld/alerts/{$alert->id}/resolve", ['status' => 'reportar', 'note' => 'Se presenta reporte de operación interna preocupante'])->assertOk();
         $this->assertSame('reportar', $alert->fresh()->status);

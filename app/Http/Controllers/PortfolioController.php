@@ -318,6 +318,13 @@ class PortfolioController extends Controller
             report($e);
         }
 
+        // Reglas de PLD sobre la entrega (efectivo relevante, cuenta de un tercero); nunca deben impedir el desembolso
+        try {
+            app(\App\Services\Pld\PldMonitor::class)->onDisbursement($loan->fresh('customer'));
+        } catch (\Throwable $e) {
+            report($e);
+        }
+
         AuditLogger::record('loan.disbursed', $loan, $loan->id, after: array_filter([
             'disbursed_at' => (string) $loan->fresh()->disbursed_at,
             'method' => $data['method'],

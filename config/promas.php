@@ -112,6 +112,7 @@ return [
         'ofac_sdn_url' => env('PLD_OFAC_SDN_URL', 'https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/SDN.CSV'),
         'ofac_alt_url' => env('PLD_OFAC_ALT_URL', 'https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/ALT.CSV'),
         'un_url' => env('PLD_UN_URL', 'https://scsanctions.un.org/resources/xml/en/consolidated.xml'),
+        'sat_69b_url' => env('PLD_SAT_69B_URL', 'http://omawww.sat.gob.mx/cifras_sat/Documents/Listado_Completo_69-B.csv'),
         // Cada cuántas horas se actualizan las listas públicas (con las tareas diarias)
         'auto_refresh' => (bool) env('PLD_AUTO_REFRESH', true),
         'refresh_hours' => (int) env('PLD_REFRESH_HOURS', 20),

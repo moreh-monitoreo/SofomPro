@@ -1085,6 +1085,12 @@ async function updateDocuments() {
                                             </div>
                                             <p v-if="pld.risk_factors?.length" class="mt-1 text-gray-700">{{ pld.risk_factors.join(' · ') }}</p>
                                             <p v-if="pld.is_pep" class="mt-1 text-red-800">Declaró ser persona políticamente expuesta: {{ pld.pep_details }}</p>
+                                            <p v-if="pld.profile?.funds_source" class="mt-1 text-gray-700">
+                                                <span class="font-medium">Perfil declarado:</span> paga con {{ pld.profile.funds_source.toLowerCase() }},
+                                                {{ pld.profile.operations }} pago(s) al mes por {{ pld.profile.method }}<template v-if="pld.profile.amount"> (≈ {{ Number(pld.profile.amount).toLocaleString('es-MX', { style: 'currency', currency: 'MXN' }) }} al mes)</template>.
+                                                <span v-if="pld.profile.owner_is_self === false" class="text-orange-800">Los recursos son de otra persona: {{ pld.profile.beneficial_owner }}.</span>
+                                            </p>
+                                            <p v-else class="mt-1 text-gray-500">Sin perfil transaccional declarado (solicitud anterior a este cambio).</p>
                                             <p v-if="pld.matches_confirmed" class="mt-1 font-medium text-red-800">Coincidencia confirmada en listas: no se puede aprobar.</p>
                                             <p v-else-if="pld.matches_pending" class="mt-1 font-medium text-red-800">
                                                 {{ pld.matches_pending }} posible(s) coincidencia(s) en listas por revisar por el oficial de cumplimiento.

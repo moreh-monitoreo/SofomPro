@@ -96,4 +96,16 @@ return [
         'Vehículos de transporte marítimos',
         'Vehículos de transporte terrestres',
     ],
+
+    // Perfil transaccional (PLD): de dónde saldrá el dinero con el que el cliente pagará el crédito
+    'funds_sources' => [
+        'Sueldo o salario',
+        'Negocio propio',
+        'Honorarios o trabajo independiente',
+        'Pensión o jubilación',
+        'Remesas del extranjero',
+        'Apoyo de familiares',
+        'Rentas o inversiones',
+        'Otro',
+    ],
 ];

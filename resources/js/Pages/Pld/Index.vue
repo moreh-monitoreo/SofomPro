@@ -1,6 +1,6 @@
 <script setup>
 import DashboardLayout from '@/Layouts/DashboardLayout.vue';
-import { Head, router } from '@inertiajs/vue3';
+import { Head, Link, router } from '@inertiajs/vue3';
 import axios from 'axios';
 import Swal from 'sweetalert2';
 import { reactive, ref } from 'vue';
@@ -13,7 +13,35 @@ const props = defineProps({
     lists: { type: Array, required: true },
     alertTypes: { type: Object, required: true },
     config: { type: Object, required: true },
+    kycDue: { type: Array, default: () => [] },
+    committeePending: { type: Number, default: 0 },
+    riskLevels: { type: Object, default: () => ({}) },
+    settingsValidated: { type: Boolean, default: false },
 });
+
+const shortDate = (v) => (v ? new Date(`${v}T12:00:00`).toLocaleDateString('es-MX', { dateStyle: 'medium' }) : '—');
+
+async function reviewKyc(customer) {
+    const result = await Swal.fire({
+        titleText: `Expediente de ${customer.name}`,
+        text: 'Confirma que revisaste y actualizaste su identificación, domicilio, ingresos y perfil transaccional.',
+        input: 'textarea',
+        inputPlaceholder: 'Qué revisaste o actualizaste (mínimo 10 caracteres)',
+        inputValidator: (v) => (!v || v.trim().length < 10 ? 'Describe lo que revisaste (mínimo 10 caracteres).' : undefined),
+        showCancelButton: true,
+        cancelButtonText: 'Cancelar',
+        confirmButtonText: 'Marcar como revisado',
+    });
+    if (!result.isConfirmed) return;
+    try {
+        const { data } = await axios.post(route('pld.kyc.review', customer.id), { note: result.value.trim() });
+        toast.success(data.message, { timeout: 8000 });
+        router.reload({ preserveScroll: true });
+    } catch (error) {
+        const list = error.response?.data?.errors;
+        toast.error(list ? Object.values(list)[0][0] : error.response?.data?.message || 'No se pudo guardar.');
+    }
+}
 
 const toast = useToast();
 const money = (v) => (v === null || v === undefined ? '—' : Number(v).toLocaleString('es-MX', { style: 'currency', currency: 'MXN' }));
@@ -84,12 +112,24 @@ const exportForm = reactive({ from: '', to: '', type: '' });
 
     <DashboardLayout>
         <div class="flex flex-1 flex-col gap-6 p-4 pt-0">
-            <div class="mt-5">
-                <h1 class="text-2xl font-bold text-gray-900">Prevención de lavado de dinero</h1>
-                <p class="mt-1 text-sm text-gray-600">
-                    Coincidencias en listas, alertas por dictaminar y clientes de riesgo alto. La información de esta pantalla es confidencial:
-                    no se comenta con el cliente.
-                </p>
+            <div class="mt-5 flex flex-wrap items-start justify-between gap-3">
+                <div>
+                    <h1 class="text-2xl font-bold text-gray-900">Prevención de lavado de dinero</h1>
+                    <p class="mt-1 text-sm text-gray-600">
+                        Coincidencias en listas, alertas por dictaminar y clientes de riesgo alto. La información de esta pantalla es confidencial:
+                        no se comenta con el cliente.
+                    </p>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                    <Link :href="route('pld.committee.index')" class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium hover:bg-gray-50">
+                        Comité de cumplimiento
+                        <span v-if="committeePending" class="ml-1 rounded-full bg-amber-100 px-2 text-xs text-amber-800">{{ committeePending }} sin avisar</span>
+                    </Link>
+                    <Link :href="route('pld.settings.index')" class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium hover:bg-gray-50">
+                        Parámetros
+                        <span v-if="!settingsValidated" class="ml-1 rounded-full bg-amber-100 px-2 text-xs text-amber-800">provisionales</span>
+                    </Link>
+                </div>
             </div>
 
             <!-- Listas -->
@@ -97,7 +137,7 @@ const exportForm = reactive({ from: '', to: '', type: '' });
                 <div class="flex flex-wrap items-center justify-between gap-3">
                     <h2 class="text-lg font-semibold text-gray-900">Listas</h2>
                     <button type="button" :disabled="refreshing" class="rounded-lg bg-gray-700 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800 disabled:opacity-60" @click="refreshLists">
-                        {{ refreshing ? 'Actualizando…' : 'Actualizar OFAC y ONU ahora' }}
+                        {{ refreshing ? 'Actualizando…' : 'Actualizar listas públicas ahora' }}
                     </button>
                 </div>
                 <table class="mt-3 w-full text-left text-sm">
@@ -126,7 +166,7 @@ const exportForm = reactive({ from: '', to: '', type: '' });
                     <p class="w-full text-xs text-gray-500">Columnas: nombre (obligatoria), rfc, curp, fecha_nacimiento, alias (separados por «|»), id. Reemplaza la lista anterior.</p>
                 </form>
                 <p class="mt-2 text-xs text-gray-500">
-                    OFAC y ONU se actualizan solas una vez al día con las tareas diarias. Tras cada carga se vuelve a cotejar a los clientes con solicitud o crédito vigente.
+                    OFAC, ONU y la 69-B del SAT se actualizan solas una vez al día con las tareas diarias (la 69-B solo con presuntos y definitivos, y se coteja por RFC). Tras cada carga se vuelve a cotejar a los clientes con solicitud o crédito vigente.
                     Similitud mínima de nombre: {{ Math.round(config.threshold * 100) }}%.
                 </p>
             </section>
@@ -196,6 +236,32 @@ const exportForm = reactive({ from: '', to: '', type: '' });
                         </div>
                     </li>
                 </ul>
+            </section>
+
+            <!-- Expedientes por actualizar -->
+            <section class="rounded-lg border border-gray-200 bg-white p-5">
+                <h2 class="text-lg font-semibold text-gray-900">Expedientes por actualizar ({{ kycDue.length }})</h2>
+                <p class="text-sm text-gray-600">Clientes con crédito vigente cuyo plazo de revisión ya venció según su grado de riesgo (se configura en Parámetros).</p>
+                <p v-if="!kycDue.length" class="mt-3 text-sm text-green-700">Todos los expedientes están al día.</p>
+                <table v-else class="mt-3 w-full text-left text-sm">
+                    <thead class="text-xs uppercase text-gray-500">
+                        <tr><th class="py-2 pr-4">Cliente</th><th class="py-2 pr-4">Riesgo</th><th class="py-2 pr-4">Última revisión</th><th class="py-2 pr-4">Tocaba el</th><th class="py-2"></th></tr>
+                    </thead>
+                    <tbody>
+                        <tr v-for="c in kycDue" :key="c.id" class="border-t border-gray-100">
+                            <td class="py-2 pr-4 font-medium">
+                                {{ c.name }}
+                                <a v-if="c.loan_id" :href="route('loans.show', c.loan_id)" class="ml-1 text-xs font-normal text-blue-600 underline">ver solicitud</a>
+                            </td>
+                            <td class="py-2 pr-4">{{ riskLevels[c.level] ?? c.level }}</td>
+                            <td class="py-2 pr-4">{{ shortDate(c.last) }}</td>
+                            <td class="py-2 pr-4">{{ shortDate(c.due_at) }}</td>
+                            <td class="py-2 text-right">
+                                <button type="button" class="rounded-lg border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-50" @click="reviewKyc(c)">Marcar como revisado</button>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
             </section>
 
             <!-- Riesgo alto -->

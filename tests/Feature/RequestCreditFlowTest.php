@@ -18,6 +18,12 @@ class RequestCreditFlowTest extends TestCase
 {
     use BuildsLoans, RefreshDatabase;
 
+    /** Perfil transaccional que se declara junto con el empleo (PLD). */
+    private const PROFILE = [
+        'funds_source' => 'Sueldo o salario', 'owner_is_self' => '1',
+        'expected_payment_method' => 'TRANSFERENCIA', 'expected_monthly_operations' => 1,
+    ];
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -322,7 +328,7 @@ class RequestCreditFlowTest extends TestCase
             'monthly_income' => 12000,
             'monthly_expenses' => 7500,
             'is_pep' => '0',
-        ])->assertCreated();
+        ] + self::PROFILE)->assertCreated();
 
         $this->assertEquals(7500, Customer::find($data['id'])->employment->monthly_expenses);
         $this->assertSame('Ninguna de las anteriores', Customer::find($data['id'])->employment->pld_activity);
@@ -335,7 +341,7 @@ class RequestCreditFlowTest extends TestCase
         $employment = [
             'type' => 'Empleado formal', 'area' => 'Servicios', 'main_activity' => 'Ventas o atención al cliente',
             'pld_activity' => 'Ninguna de las anteriores', 'seniority_working' => 3, 'monthly_income' => 12000, 'monthly_expenses' => 7500,
-        ];
+        ] + self::PROFILE;
         $url = "/request-credit/customer/{$data['id']}/employment";
 
         $this->postJson($url, $employment)->assertStatus(422)->assertJsonValidationErrors('is_pep');
@@ -345,6 +351,35 @@ class RequestCreditFlowTest extends TestCase
         $customer = Customer::find($data['id']);
         $this->assertTrue($customer->is_pep);
         $this->assertSame('Mi hermano es regidor municipal', $customer->pep_details);
+    }
+
+    public function test_the_applicant_declares_the_transactional_profile(): void
+    {
+        $data = $this->startRequest();
+        $url = "/request-credit/customer/{$data['id']}/employment";
+        $employment = [
+            'type' => 'Empleado formal', 'area' => 'Servicios', 'main_activity' => 'Ventas o atención al cliente',
+            'pld_activity' => 'Ninguna de las anteriores', 'seniority_working' => 3, 'monthly_income' => 12000, 'monthly_expenses' => 7500, 'is_pep' => '0',
+        ];
+
+        $this->postJson($url, $employment)->assertStatus(422)
+            ->assertJsonValidationErrors(['funds_source', 'owner_is_self', 'expected_payment_method', 'expected_monthly_operations']);
+        $this->postJson($url, $employment + [
+            'funds_source' => 'Negocio propio', 'owner_is_self' => '0', 'expected_payment_method' => 'EFECTIVO', 'expected_monthly_operations' => 2,
+        ])->assertStatus(422)->assertJsonValidationErrors('beneficial_owner');
+
+        $this->postJson($url, $employment + [
+            'funds_source' => 'Negocio propio', 'owner_is_self' => '0', 'beneficial_owner' => 'Luis Díaz, esposo',
+            'expected_payment_method' => 'EFECTIVO', 'expected_monthly_operations' => 2, 'expected_monthly_amount' => 1500,
+        ])->assertCreated();
+
+        $customer = Customer::find($data['id']);
+        $this->assertSame('Negocio propio', $customer->funds_source);
+        $this->assertFalse($customer->owner_is_self);
+        $this->assertSame('Luis Díaz, esposo', $customer->beneficial_owner);
+        $this->assertSame(2, $customer->expected_monthly_operations);
+        $this->assertEquals(1500, $customer->expected_monthly_amount);
+        $this->assertNotNull($customer->kyc_reviewed_at);
     }
 
     public function test_the_employment_catalogs_are_enforced(): void

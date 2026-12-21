@@ -56,6 +56,12 @@ class AuditLog extends Model
         'user.deactivated' => 'Desactivó a un usuario',
         'user.reactivated' => 'Reactivó a un usuario',
         'user.two_factor_reset' => 'Restableció la verificación en dos pasos',
+        'report_settings.updated' => 'Cambió parámetros (reportes o PLD)',
+        'report_settings.validated' => 'Marcó como validados los parámetros (reportes o PLD)',
+        'pld.kyc_reviewed' => 'Revisó y actualizó el expediente de identificación del cliente',
+        'pld.committee_appointed' => 'Dio de alta a un integrante del comité de cumplimiento',
+        'pld.committee_removed' => 'Dio de baja a un integrante del comité de cumplimiento',
+        'pld.committee_notified' => 'Registró el aviso a la autoridad de un cambio en el comité',
     ];
 
     public function user()

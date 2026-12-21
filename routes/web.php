@@ -16,6 +16,8 @@ use App\Http\Controllers\CashController;
 use App\Http\Controllers\ComplaintController;
 use App\Http\Controllers\InvoiceController;
 use App\Http\Controllers\PldController;
+use App\Http\Controllers\PldSettingsController;
+use App\Http\Controllers\ComplianceCommitteeController;
 use App\Http\Controllers\CollectionController;
 use App\Http\Controllers\ExpedienteController;
 use App\Http\Controllers\ContactRequestController;
@@ -142,6 +144,14 @@ Route::middleware(['auth', 'two-factor', 'role:'.implode('|', User::STAFF_ROLES)
         Route::post('lists/refresh', [PldController::class, 'refreshLists'])->name('lists.refresh');
         Route::post('lists/uif', [PldController::class, 'uploadUif'])->name('lists.uif');
         Route::get('alerts/export', [PldController::class, 'exportAlerts'])->name('alerts.export');
+        Route::post('customers/{customer}/kyc-review', [PldController::class, 'reviewKyc'])->name('kyc.review')->whereNumber('customer');
+        Route::get('settings', [PldSettingsController::class, 'index'])->name('settings.index');
+        Route::put('settings', [PldSettingsController::class, 'update'])->name('settings.update');
+        Route::post('settings/validate', [PldSettingsController::class, 'validateSettings'])->name('settings.validate');
+        Route::get('committee', [ComplianceCommitteeController::class, 'index'])->name('committee.index');
+        Route::post('committee', [ComplianceCommitteeController::class, 'store'])->name('committee.store');
+        Route::post('committee/{member}/remove', [ComplianceCommitteeController::class, 'remove'])->name('committee.remove')->whereNumber('member');
+        Route::post('committee/{member}/notified', [ComplianceCommitteeController::class, 'notified'])->name('committee.notified')->whereNumber('member');
     });
 
     Route::middleware('role:'.implode('|', User::APPROVER_ROLES))->prefix('invoices')->name('invoices.')->group(function () {
