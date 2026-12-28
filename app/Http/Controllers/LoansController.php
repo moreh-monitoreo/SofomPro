@@ -13,6 +13,7 @@ use App\Services\AuditLogger;
 use App\Services\CreditPolicy;
 use App\Services\Documents\ContractPdfs;
 use App\Services\Expediente;
+use App\Services\Pld\KycForms;
 use App\Services\Pld\PldRisk;
 use App\Services\Pld\PldScreening;
 use App\Services\LoanPortfolio;
@@ -93,6 +94,18 @@ class LoansController extends Controller
                 'extra_documents' => $loan->customer?->risk_level === 'alto' ? app(PldRisk::class)->extraDocuments('alto') : [],
                 'review_note' => $loan->pld_review_note,
                 'is_compliance' => $user->hasAnyRole(User::COMPLIANCE_ROLES),
+                // Formatos de conocimiento del cliente (normal y reforzado) y debida diligencia reforzada
+                'kyc' => [
+                    'enhanced' => $loan->pld_enhanced,
+                    'enhanced_at' => $loan->pld_enhanced_at,
+                    'enhanced_by' => $loan->pld_reviewed_by ? User::find($loan->pld_reviewed_by)?->name : null,
+                    'can_enhance' => $user->hasAnyRole(\App\Http\Controllers\KycFormController::ENHANCED_ROLES) && ! $loan->approved_at && ! $loan->reject_at,
+                    'interview_modes' => KycForms::INTERVIEW_MODES,
+                    'recommendations' => KycForms::RECOMMENDATIONS,
+                    'requires_pep' => (bool) $loan->customer?->is_pep,
+                    'requires_owner' => $loan->customer?->owner_is_self === false,
+                    'documents' => $loan->documentations()->whereIn('type', KycForms::KINDS)->get(['id', 'type', 'created_at', 'updated_at']),
+                ],
             ],
             'openClarification' => $loan->hasOpenClarification(),
             'contracts' => app(ContractPdfs::class)->status($loan),
@@ -198,7 +211,6 @@ class LoansController extends Controller
             'status' => 'required|in:accepted,rejected',
             'reason' => 'nullable|string|max:500',
             'policy_override_reason' => 'nullable|string|max:500',
-            'pld_review_note' => 'nullable|string|max:1000',
         ]);
 
         $loan = Loan::with('customer')->findOrFail($id);
@@ -245,19 +257,22 @@ class LoansController extends Controller
                 : 'El cliente tiene '.$blocking->count().' posible(s) coincidencia(s) en listas por revisar: el oficial de cumplimiento debe resolverlas antes de aprobar.'], 422);
         }
         $risk = app(PldRisk::class)->evaluate($loan->customer, $loan);
-        $pldNote = trim((string) $request->input('pld_review_note', ''));
         if ($risk['level'] === 'alto') {
             $types = $loan->documentations()->pluck('type')->map(fn ($t) => mb_strtolower(trim((string) $t)))->all();
             $extra = array_values(array_filter(app(PldRisk::class)->extraDocuments('alto'), fn ($d) => ! in_array(mb_strtolower($d), $types, true)));
             if ($extra) {
                 return new JsonResponse(['message' => 'Cliente de riesgo alto: faltan documentos de debida diligencia reforzada: '.implode(', ', $extra).'.', 'missing' => $extra], 422);
             }
-            if (mb_strlen($pldNote) < 20) {
+            // Formato KYC reforzado: la debida diligencia reforzada se captura antes de aprobar, con recomendación favorable
+            if (! $loan->pld_enhanced_at) {
                 return new JsonResponse([
-                    'message' => 'Cliente de riesgo alto ('.implode('; ', $risk['factors']).'). Para aprobar, describe la debida diligencia reforzada realizada (mínimo 20 caracteres).',
+                    'message' => 'Cliente de riesgo alto ('.implode('; ', $risk['factors']).'). Antes de aprobar, llena el formato de conocimiento del cliente reforzado (debida diligencia reforzada).',
                     'pld_high_risk' => true,
                     'risk' => $risk,
                 ], 422);
+            }
+            if (($loan->pld_enhanced['recommendation'] ?? null) !== 'favorable') {
+                return new JsonResponse(['message' => 'La debida diligencia reforzada tiene recomendación desfavorable: la solicitud no se puede aprobar.'], 422);
             }
         }
 
@@ -303,13 +318,11 @@ class LoansController extends Controller
         }
 
         try {
-            DB::transaction(function () use ($loan, $createAccount, $generateDocuments, $createPlan, $adjustments, $user, $policy, $overrideReason, $risk, $pldNote) {
+            DB::transaction(function () use ($loan, $createAccount, $generateDocuments, $createPlan, $adjustments, $user, $policy, $overrideReason) {
                 $loan->update([
                     'approved_at' => now(),
                     'policy_result' => $policy,
                     'policy_override_reason' => $policy['passes'] ? null : $overrideReason,
-                    'pld_review_note' => $risk['level'] === 'alto' ? $pldNote : null,
-                    'pld_reviewed_by' => $risk['level'] === 'alto' ? $user->id : null,
                     'start_at' => Carbon::now()->addMonth()->firstOfMonth(),
                     'approved_by' => $user->id,
                     // Lo que pidió el cliente se conserva aunque se apruebe otra cosa
@@ -329,6 +342,14 @@ class LoansController extends Controller
                 AuditLogger::record('loan.conditions_changed', $loan, $loan->id, before: $before, after: $after);
             }
             AuditLogger::record('loan.plan_saved', $loan->fresh('payment')->payment, $loan->id, after: $after);
+
+            // Formato de conocimiento del cliente (KYC) en el expediente, antes del sello; si falla se puede descargar después
+            try {
+                $kyc = app(KycForms::class)->store($loan->fresh('customer'), 'normal', $user->id);
+                AuditLogger::record('pld.kyc_form_stored', $loan->customer, $loan->id, after: ['documentation_id' => $kyc->id]);
+            } catch (\Throwable $e) {
+                report($e);
+            }
 
             // Expediente sellado con lo aprobado: desde aquí nada se borra y cada cambio agrega un sello nuevo
             try {

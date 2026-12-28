@@ -21,6 +21,7 @@ use App\Http\Controllers\PldProgramController;
 use App\Http\Controllers\ComplianceCommitteeController;
 use App\Http\Controllers\CollectionController;
 use App\Http\Controllers\ExpedienteController;
+use App\Http\Controllers\KycFormController;
 use App\Http\Controllers\ContactRequestController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\LoansController;
@@ -101,6 +102,9 @@ Route::middleware(['auth', 'two-factor', 'role:'.implode('|', User::STAFF_ROLES)
     Route::delete('loans/{id}/documents/{documentId}', [LoansController::class, 'destroyDocument'])->name('loans.documents.destroy')->whereNumber(['id', 'documentId']);
     Route::post('loans/{id}/documents/pdf', [LoansController::class, 'convertPdfs'])->name('loans.documents.pdf')->whereNumber('id');
     Route::get('loans/{id}/expediente', [ExpedienteController::class, 'download'])->middleware('role:'.implode('|', User::APPROVER_ROLES))->name('loans.expediente.download')->whereNumber('id');
+    // PLD: formatos de conocimiento del cliente (normal y reforzado) y captura de la debida diligencia reforzada
+    Route::get('loans/{id}/kyc/{kind}', [KycFormController::class, 'download'])->name('loans.kyc.download')->whereNumber('id');
+    Route::post('loans/{id}/kyc/enhanced', [KycFormController::class, 'storeEnhanced'])->middleware('role:'.implode('|', KycFormController::ENHANCED_ROLES))->name('loans.kyc.enhanced')->whereNumber('id');
     Route::get('loans/{id}/plan-funerario', [LoansController::class, 'planFunerario'])->name('loans.plan-funerario')->where('id', '[0-9]+');
     Route::post('loans/{id}/account/invitation', [LoansController::class, 'inviteAccount'])->name('loans.account.invitation')->where('id', '[0-9]+');
     Route::get('loans/history', [LoansController::class, 'history'])->name('loans.history');

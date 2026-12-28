@@ -319,6 +319,11 @@ async function rejectLoan() {
 }
 
 async function validateLoan() {
+    if (needsEnhanced.value) {
+        toast.warning('Cliente de riesgo alto: antes de aprobar, llena el formato de conocimiento del cliente reforzado.', { timeout: 8000 });
+        if (kyc.value.can_enhance) openEnhanced();
+        return;
+    }
     const failsPolicy = preview.value?.policy && !preview.value.policy.passes;
     const conditions = changedConditions.value
         ? `Se aprobará ${money(approval.value.amount)} a ${approval.value.term} meses (el cliente pidió ${money(loan.value.amount)} a ${loan.value.term} meses).`
@@ -350,44 +355,65 @@ async function validateLoan() {
                 term: approval.value.term,
                 policy_override_reason: failsPolicy ? result.value.trim() : null,
             };
-            // Cliente de riesgo alto (PLD): se pide describir la debida diligencia reforzada
-            if (props.pld?.risk_level === 'alto') {
-                const note = await askPldNote(props.pld.risk_factors);
-                if (note === null) return;
-                payload.pld_review_note = note;
-            }
-            let response;
-            try {
-                response = await axios.put(`/loans/${loan.value.id}`, payload);
-            } catch (error) {
-                if (!error.response?.data?.pld_high_risk) throw error;
-                const note = await askPldNote(error.response.data.risk?.factors ?? []);
-                if (note === null) return;
-                response = await axios.put(`/loans/${loan.value.id}`, { ...payload, pld_review_note: note });
-            }
+            const response = await axios.put(`/loans/${loan.value.id}`, payload);
             toast.success(response.data.message);
             router.visit(route('loans.index'));
         } catch (error) {
+            // Cliente de riesgo alto sin formato KYC reforzado: se abre el formulario de debida diligencia reforzada
+            if (error.response?.data?.pld_high_risk) openEnhanced();
             const errors = error.response?.data?.errors;
-            toast.error(errors ? Object.values(errors).flat()[0] : error.response?.data?.message || 'No se pudo aprobar la solicitud.');
+            toast.error(errors ? Object.values(errors).flat()[0] : error.response?.data?.message || 'No se pudo aprobar la solicitud.', { timeout: 9000 });
         }
     }
 }
 
-async function askPldNote(factors) {
-    const result = await Swal.fire({
-        title: 'Cliente de riesgo alto',
-        text: `Factores: ${(factors || []).join('; ')}. Describe la debida diligencia reforzada que se hizo (entrevista, origen de los recursos, documentos revisados).`,
-        input: 'textarea',
-        inputPlaceholder: 'Debida diligencia reforzada (mínimo 20 caracteres)',
-        inputAttributes: { maxlength: 1000 },
-        inputValidator: (v) => (!v || v.trim().length < 20 ? 'Escribe al menos 20 caracteres.' : undefined),
-        showCancelButton: true,
-        cancelButtonText: 'Cancelar',
-        confirmButtonText: 'Aprobar',
-    });
+// Formato de conocimiento del cliente reforzado (debida diligencia reforzada)
+const kyc = ref({ ...(props.pld?.kyc || {}) });
+const enhancedOpen = ref(false);
+const enhancedSaving = ref(false);
+const enhancedErrors = ref({});
+const emptyEnhanced = () => ({
+    interview_date: localToday(),
+    interview_mode: 'presencial',
+    interview_place: '',
+    relationship_purpose: '',
+    funds_origin_detail: '',
+    income_verified: true,
+    income_verification: '',
+    home_visit: false,
+    home_visit_date: '',
+    home_visit_notes: '',
+    references_checked: false,
+    references_notes: '',
+    pep_detail: '',
+    beneficial_owner_detail: '',
+    conclusion: '',
+    recommendation: 'favorable',
+});
+const enhancedForm = ref(emptyEnhanced());
+const needsEnhanced = computed(() => props.pld?.risk_level === 'alto' && !kyc.value.enhanced_at);
 
-    return result.isConfirmed ? result.value.trim() : null;
+function openEnhanced() {
+    enhancedForm.value = { ...emptyEnhanced(), ...(kyc.value.enhanced || {}) };
+    enhancedErrors.value = {};
+    enhancedOpen.value = true;
+}
+
+async function saveEnhanced() {
+    enhancedSaving.value = true;
+    enhancedErrors.value = {};
+    try {
+        const { data } = await axios.post(route('loans.kyc.enhanced', loan.value.id), enhancedForm.value);
+        kyc.value = { ...kyc.value, enhanced: data.enhanced, enhanced_at: data.enhanced_at, enhanced_by: data.enhanced_by, documents: data.documents };
+        enhancedOpen.value = false;
+        toast.success(data.message, { timeout: 8000 });
+    } catch (error) {
+        const errors = error.response?.data?.errors;
+        if (errors) enhancedErrors.value = Object.fromEntries(Object.entries(errors).map(([k, v]) => [k, v[0]]));
+        toast.error(errors ? Object.values(errors).flat()[0] : error.response?.data?.message || 'No se pudo guardar la debida diligencia.');
+    } finally {
+        enhancedSaving.value = false;
+    }
 }
 
 // Reporte de operación interna preocupante (confidencial, va al oficial de cumplimiento)
@@ -614,7 +640,20 @@ async function updateDocuments() {
                                                 class="block w-full rounded-lg border border-gray-300 bg-gray-50 p-2.5 text-sm text-gray-900 focus:border-blue-500 focus:ring-blue-500 dark:border-gray-500 dark:bg-gray-600 dark:text-white dark:placeholder-gray-400"
                                                 :value="loan?.customer?.curp" />
                                         </div>
+                                        <div>
+                                            <label for="ine-key" class="mb-2 block text-sm font-medium text-gray-900 dark:text-white">Clave de elector (INE)</label>
+                                            <input type="text" id="ine-key" readonly
+                                                class="block w-full rounded-lg border border-gray-300 bg-gray-50 p-2.5 font-mono text-sm text-gray-900"
+                                                :value="loan?.customer?.ine_key || 'No capturada'" />
+                                        </div>
+                                        <div>
+                                            <label for="efirma-serial" class="mb-2 block text-sm font-medium text-gray-900 dark:text-white">Serie de la e.firma</label>
+                                            <input type="text" id="efirma-serial" readonly
+                                                class="block w-full rounded-lg border border-gray-300 bg-gray-50 p-2.5 font-mono text-sm text-gray-900"
+                                                :value="loan?.customer?.efirma_serial || 'No tiene'" />
+                                        </div>
                                     </div>
+                                    <p v-if="loan?.customer?.ine_key" class="-mt-2 text-xs text-gray-500">Al validar, compara la clave de elector con la foto de la INE del expediente.</p>
                                     <div class="rounded-lg border border-gray-200 bg-gray-50 p-4">
                                         <h6 class="mb-2 text-sm font-semibold text-gray-900">Cuenta para depósito y referencias</h6>
                                         <p class="text-sm">
@@ -1099,8 +1138,38 @@ async function updateDocuments() {
                                                 {{ pld.matches_pending }} posible(s) coincidencia(s) en listas por revisar por el oficial de cumplimiento.
                                                 <a v-if="pld.is_compliance" :href="route('pld.index')" class="underline">Revisar</a>
                                             </p>
-                                            <p v-if="pld.extra_documents?.length" class="mt-1 text-orange-800">Riesgo alto: se piden además {{ pld.extra_documents.join(', ') }} y una nota de debida diligencia al aprobar.</p>
-                                            <p v-if="pld.review_note" class="mt-1 text-gray-700"><span class="font-medium">Debida diligencia reforzada:</span> {{ pld.review_note }}</p>
+                                            <p v-if="pld.extra_documents?.length" class="mt-1 text-orange-800">Riesgo alto: se piden además {{ pld.extra_documents.join(', ') }} y el formato de conocimiento del cliente reforzado antes de aprobar.</p>
+                                            <p v-if="pld.review_note && !kyc.enhanced_at" class="mt-1 text-gray-700"><span class="font-medium">Debida diligencia reforzada:</span> {{ pld.review_note }}</p>
+
+                                            <!-- Formatos de conocimiento del cliente (KYC) -->
+                                            <div class="mt-3 border-t border-gray-100 pt-3">
+                                                <p class="font-semibold text-gray-900">Formatos de conocimiento del cliente</p>
+                                                <div class="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1">
+                                                    <a :href="route('loans.kyc.download', [loan.id, 'normal'])" target="_blank" class="text-blue-600 underline">Formato KYC (PDF)</a>
+                                                    <a v-if="pld.risk_level === 'alto' || kyc.enhanced_at" :href="route('loans.kyc.download', [loan.id, 'reforzado'])" target="_blank" class="text-blue-600 underline">Formato KYC reforzado (PDF)</a>
+                                                    <template v-for="doc in kyc.documents || []" :key="doc.id">
+                                                        <a :href="route('loans.documents.show', [loan.id, doc.id])" target="_blank" class="text-gray-600 underline">{{ doc.type }} en el expediente</a>
+                                                    </template>
+                                                </div>
+                                                <p class="mt-1 text-xs text-gray-500">El formato KYC se guarda en el expediente al aprobar. Imprímelo para la firma del cliente y sube la copia firmada como documento.</p>
+
+                                                <div v-if="pld.risk_level === 'alto' || kyc.enhanced_at" class="mt-3 rounded-lg border p-3" :class="kyc.enhanced_at ? 'border-green-200 bg-green-50/50' : 'border-orange-200 bg-orange-50/50'">
+                                                    <div class="flex flex-wrap items-center justify-between gap-2">
+                                                        <p class="font-medium text-gray-900">Debida diligencia reforzada</p>
+                                                        <button v-if="kyc.can_enhance" type="button" class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm hover:bg-gray-50" @click="openEnhanced">
+                                                            {{ kyc.enhanced_at ? 'Editar formato reforzado' : 'Llenar formato reforzado' }}
+                                                        </button>
+                                                    </div>
+                                                    <template v-if="kyc.enhanced_at">
+                                                        <p class="mt-1 text-gray-700">
+                                                            <span :class="kyc.enhanced?.recommendation === 'favorable' ? 'text-green-800' : 'font-semibold text-red-800'">{{ kyc.recommendations?.[kyc.enhanced?.recommendation] }}</span>
+                                                            · {{ kyc.enhanced_by ?? '—' }} · {{ new Date(kyc.enhanced_at).toLocaleString('es-MX') }}
+                                                        </p>
+                                                        <p class="mt-1 text-gray-700">{{ kyc.enhanced?.conclusion }}</p>
+                                                    </template>
+                                                    <p v-else class="mt-1 text-orange-900">Pendiente: la solicitud no se puede aprobar hasta llenar este formato.</p>
+                                                </div>
+                                            </div>
                                         </div>
                                         <p v-if="openClarification" class="mt-3 rounded-lg border border-purple-200 bg-purple-50 p-3 text-sm text-purple-900">
                                             El cliente tiene una aclaración abierta en la UNE: no se hacen gestiones de cobranza ni se le envían recordatorios hasta responderla.
@@ -1285,6 +1354,99 @@ async function updateDocuments() {
                 <p v-if="plan && !plan.liquidado" class="text-xs text-gray-500">
                     El contrato de crédito exige que el Plan Funerario esté totalmente liquidado.
                 </p>
+            </DialogContent>
+        </Dialog>
+
+        <!-- Formato de conocimiento del cliente reforzado -->
+        <Dialog v-model:open="enhancedOpen">
+            <DialogContent class="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+                <DialogHeader>
+                    <DialogTitle>Formato de conocimiento del cliente reforzado</DialogTitle>
+                    <DialogDescription>
+                        Debida diligencia reforzada para cliente de riesgo alto<template v-if="pld.risk_factors?.length"> ({{ pld.risk_factors.join('; ') }})</template>. Es confidencial: no se comenta con el cliente.
+                    </DialogDescription>
+                </DialogHeader>
+                <form class="space-y-4 text-sm" @submit.prevent="saveEnhanced">
+                    <div class="grid grid-cols-1 gap-3 md:grid-cols-3">
+                        <div>
+                            <label for="dd-date" class="mb-1 block font-medium text-gray-900">Fecha de la entrevista</label>
+                            <input id="dd-date" v-model="enhancedForm.interview_date" type="date" :max="localToday()" class="w-full rounded-lg border border-gray-300 p-2" />
+                            <p v-if="enhancedErrors.interview_date" class="mt-1 text-red-600">{{ enhancedErrors.interview_date }}</p>
+                        </div>
+                        <div>
+                            <label for="dd-mode" class="mb-1 block font-medium text-gray-900">Forma</label>
+                            <select id="dd-mode" v-model="enhancedForm.interview_mode" class="w-full rounded-lg border border-gray-300 p-2">
+                                <option v-for="(label, value) in kyc.interview_modes" :key="value" :value="value">{{ label }}</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="dd-place" class="mb-1 block font-medium text-gray-900">Lugar (opcional)</label>
+                            <input id="dd-place" v-model="enhancedForm.interview_place" type="text" maxlength="255" class="w-full rounded-lg border border-gray-300 p-2" />
+                        </div>
+                    </div>
+
+                    <div>
+                        <label for="dd-purpose" class="mb-1 block font-medium text-gray-900">Propósito y naturaleza de la relación de negocios</label>
+                        <textarea id="dd-purpose" v-model="enhancedForm.relationship_purpose" rows="2" maxlength="1000" class="w-full rounded-lg border border-gray-300 p-2" placeholder="Para qué quiere el crédito y cómo lo usará" />
+                        <p v-if="enhancedErrors.relationship_purpose" class="mt-1 text-red-600">{{ enhancedErrors.relationship_purpose }}</p>
+                    </div>
+                    <div>
+                        <label for="dd-funds" class="mb-1 block font-medium text-gray-900">Origen de los recursos y cómo se comprobó</label>
+                        <textarea id="dd-funds" v-model="enhancedForm.funds_origin_detail" rows="2" maxlength="1000" class="w-full rounded-lg border border-gray-300 p-2" placeholder="De dónde salen los recursos para pagar y qué se revisó" />
+                        <p v-if="enhancedErrors.funds_origin_detail" class="mt-1 text-red-600">{{ enhancedErrors.funds_origin_detail }}</p>
+                    </div>
+
+                    <div>
+                        <label class="flex items-center gap-2 font-medium text-gray-900"><input v-model="enhancedForm.income_verified" type="checkbox" class="rounded border-gray-300" /> Se verificaron los ingresos</label>
+                        <input v-model="enhancedForm.income_verification" type="text" maxlength="1000" class="mt-1 w-full rounded-lg border border-gray-300 p-2" :placeholder="enhancedForm.income_verified ? 'Documentos o medio: recibos de nómina, estados de cuenta, declaración…' : 'Por qué no se pudieron verificar'" />
+                        <p v-if="enhancedErrors.income_verification" class="mt-1 text-red-600">{{ enhancedErrors.income_verification }}</p>
+                    </div>
+
+                    <div>
+                        <label class="flex items-center gap-2 font-medium text-gray-900"><input v-model="enhancedForm.home_visit" type="checkbox" class="rounded border-gray-300" /> Se visitó el domicilio</label>
+                        <div v-if="enhancedForm.home_visit" class="mt-1 grid grid-cols-1 gap-2 md:grid-cols-3">
+                            <input v-model="enhancedForm.home_visit_date" type="date" :max="localToday()" aria-label="Fecha de la visita" class="rounded-lg border border-gray-300 p-2" />
+                            <input v-model="enhancedForm.home_visit_notes" type="text" maxlength="1000" placeholder="Resultado de la visita" class="rounded-lg border border-gray-300 p-2 md:col-span-2" />
+                        </div>
+                        <p v-if="enhancedErrors.home_visit_date || enhancedErrors.home_visit_notes" class="mt-1 text-red-600">{{ enhancedErrors.home_visit_date || enhancedErrors.home_visit_notes }}</p>
+                    </div>
+
+                    <div>
+                        <label class="flex items-center gap-2 font-medium text-gray-900"><input v-model="enhancedForm.references_checked" type="checkbox" class="rounded border-gray-300" /> Se confirmaron las referencias</label>
+                        <input v-if="enhancedForm.references_checked" v-model="enhancedForm.references_notes" type="text" maxlength="1000" placeholder="Con quién se habló y qué confirmaron" class="mt-1 w-full rounded-lg border border-gray-300 p-2" />
+                        <p v-if="enhancedErrors.references_notes" class="mt-1 text-red-600">{{ enhancedErrors.references_notes }}</p>
+                    </div>
+
+                    <div v-if="kyc.requires_pep">
+                        <label for="dd-pep" class="mb-1 block font-medium text-gray-900">Persona políticamente expuesta: cargo, periodo, relación y origen del patrimonio</label>
+                        <textarea id="dd-pep" v-model="enhancedForm.pep_detail" rows="2" maxlength="1000" class="w-full rounded-lg border border-gray-300 p-2" />
+                        <p v-if="enhancedErrors.pep_detail" class="mt-1 text-red-600">{{ enhancedErrors.pep_detail }}</p>
+                    </div>
+                    <div v-if="kyc.requires_owner">
+                        <label for="dd-owner" class="mb-1 block font-medium text-gray-900">Propietario real: cómo se identificó y su relación con el cliente</label>
+                        <textarea id="dd-owner" v-model="enhancedForm.beneficial_owner_detail" rows="2" maxlength="1000" class="w-full rounded-lg border border-gray-300 p-2" />
+                        <p v-if="enhancedErrors.beneficial_owner_detail" class="mt-1 text-red-600">{{ enhancedErrors.beneficial_owner_detail }}</p>
+                    </div>
+
+                    <div>
+                        <label for="dd-conclusion" class="mb-1 block font-medium text-gray-900">Conclusión</label>
+                        <textarea id="dd-conclusion" v-model="enhancedForm.conclusion" rows="3" maxlength="1000" class="w-full rounded-lg border border-gray-300 p-2" />
+                        <p v-if="enhancedErrors.conclusion" class="mt-1 text-red-600">{{ enhancedErrors.conclusion }}</p>
+                    </div>
+                    <div>
+                        <label for="dd-rec" class="mb-1 block font-medium text-gray-900">Recomendación</label>
+                        <select id="dd-rec" v-model="enhancedForm.recommendation" class="w-full rounded-lg border border-gray-300 p-2">
+                            <option v-for="(label, value) in kyc.recommendations" :key="value" :value="value">{{ label }}</option>
+                        </select>
+                    </div>
+
+                    <div class="flex justify-end gap-2">
+                        <button type="button" class="rounded-lg border border-gray-300 px-4 py-2 hover:bg-gray-50" @click="enhancedOpen = false">Cancelar</button>
+                        <button type="submit" :disabled="enhancedSaving" class="rounded-lg bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-700 disabled:opacity-50">
+                            {{ enhancedSaving ? 'Guardando…' : 'Guardar y generar formato' }}
+                        </button>
+                    </div>
+                </form>
             </DialogContent>
         </Dialog>
     </DashboardLayout>

@@ -40,6 +40,7 @@ class RequestCreditFlowTest extends TestCase
             'birthday' => '1990-01-01',
             'curp' => 'PELA900101MSLRPN04',
             'rfc' => 'PELA900101ABA',
+            'ine_key' => 'PRLPAN90010125M100',
             'state' => 'Sinaloa',
             'email' => 'ana@example.com',
             'phone' => '6671234567',
@@ -92,6 +93,26 @@ class RequestCreditFlowTest extends TestCase
 
         $this->postJson('/request-credit/customer', $this->personal(['curp' => 'PEPA901301MSLRRN01']))
             ->assertStatus(422)->assertJsonValidationErrors('curp');
+    }
+
+    public function test_the_voter_key_is_required_and_the_efirma_serial_is_optional(): void
+    {
+        $this->postJson('/request-credit/customer', $this->personal(['ine_key' => '']))
+            ->assertStatus(422)->assertJsonValidationErrors('ine_key');
+        $this->postJson('/request-credit/customer', $this->personal(['ine_key' => 'PRLPAN900101']))
+            ->assertStatus(422)->assertJsonValidationErrors('ine_key');
+        // La fecha dentro de la clave debe ser la de nacimiento
+        $this->postJson('/request-credit/customer', $this->personal(['ine_key' => 'PRLPAN91020225M100']))
+            ->assertStatus(422)->assertJsonFragment(['ine_key' => ['La clave de elector no coincide con tu fecha de nacimiento: revísala en tu INE.']]);
+        $this->postJson('/request-credit/customer', $this->personal(['efirma_serial' => '12345']))
+            ->assertStatus(422)->assertJsonValidationErrors('efirma_serial');
+
+        $data = $this->startRequest(['ine_key' => 'prlpan 90010125m100', 'efirma_serial' => '00001000000504465028']);
+        $customer = Customer::findOrFail($data['id']);
+        $this->assertSame('PRLPAN90010125M100', $customer->ine_key);
+        $this->assertSame('00001000000504465028', $customer->efirma_serial);
+
+        $this->assertNull(Customer::findOrFail($this->startRequest(['email' => 'otra@example.com', 'efirma_serial' => ''])['id'])->efirma_serial);
     }
 
     public function test_curp_and_rfc_must_match_the_birthday_and_gender(): void

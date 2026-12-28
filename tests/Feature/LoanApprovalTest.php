@@ -52,8 +52,8 @@ class LoanApprovalTest extends TestCase
         $this->assertSame($advisor->id, $loan->approved_by);
         $this->assertSame('approved', $loan->stage);
         $this->assertTrue(User::where('email', 'laura@example.com')->firstOrFail()->hasRole('Customer'));
-        // 4 documentos del cliente + contrato y 4 anexos generados
-        $this->assertSame(9, $loan->documentations()->count());
+        // 4 documentos del cliente + contrato, 4 anexos y el formato KYC
+        $this->assertSame(10, $loan->documentations()->count());
         $this->assertSame(6, $loan->payment->details()->count());
         foreach ($loan->documentations as $document) {
             Storage::disk('local')->assertExists($document->path);
@@ -124,8 +124,8 @@ class LoanApprovalTest extends TestCase
 
         $this->actingAs($this->userWithRole('Gerente'))->putJson("/loans/{$loan->id}", ['status' => 'accepted'])->assertOk();
 
-        // 4 documentos del cliente + contrato y 4 anexos generados
-        $this->assertSame(9, $loan->documentations()->count());
+        // 4 documentos del cliente + contrato, 4 anexos y el formato KYC
+        $this->assertSame(10, $loan->documentations()->count());
         $this->assertSame(6, $loan->payment->details()->count());
     }
 

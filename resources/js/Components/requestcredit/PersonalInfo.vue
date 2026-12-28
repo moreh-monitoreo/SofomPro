@@ -161,6 +161,52 @@
                 </div>
 
                 <div>
+                    <label for="ine-key" class="block text-sm font-medium text-gray-700">
+                        Clave de elector (INE)
+                        <span class="text-red-500">*</span>
+                    </label>
+                    <input
+                        id="ine-key"
+                        v-model="form.ine_key"
+                        type="text"
+                        maxlength="18"
+                        autocomplete="off"
+                        :class="[
+                            'mt-1 block w-full rounded-md uppercase shadow-sm transition-colors duration-200',
+                            errors.ine_key
+                                ? 'border-red-300 focus:border-red-500 focus:ring-red-500'
+                                : 'border-gray-300 focus:border-blue-500 focus:ring-blue-500',
+                        ]"
+                        @blur="validateField('ine_key')"
+                    />
+                    <p class="mt-1 text-xs text-gray-500">Viene al frente de tu credencial como "Clave de elector": 18 letras y números.</p>
+                    <span v-if="errors.ine_key" class="mt-1 text-sm text-red-600">{{ errors.ine_key }}</span>
+                </div>
+
+                <div>
+                    <label for="efirma-serial" class="block text-sm font-medium text-gray-700">
+                        Número de serie de la e.firma (opcional)
+                    </label>
+                    <input
+                        id="efirma-serial"
+                        v-model="form.efirma_serial"
+                        type="text"
+                        inputmode="numeric"
+                        maxlength="20"
+                        autocomplete="off"
+                        :class="[
+                            'mt-1 block w-full rounded-md shadow-sm transition-colors duration-200',
+                            errors.efirma_serial
+                                ? 'border-red-300 focus:border-red-500 focus:ring-red-500'
+                                : 'border-gray-300 focus:border-blue-500 focus:ring-blue-500',
+                        ]"
+                        @blur="validateField('efirma_serial')"
+                    />
+                    <p class="mt-1 text-xs text-gray-500">Solo si tienes e.firma del SAT: son 20 dígitos. Si no tienes, déjalo vacío.</p>
+                    <span v-if="errors.efirma_serial" class="mt-1 text-sm text-red-600">{{ errors.efirma_serial }}</span>
+                </div>
+
+                <div>
                     <label class="block text-sm font-medium text-gray-700">
                         Estado
                         <span class="text-red-500">*</span>
@@ -394,11 +440,30 @@ const validateField = (field) => {
                 }
             }
             break;
+        case 'ine_key': {
+            const key = (form.value.ine_key || '').toUpperCase().replace(/\s+/g, '');
+            const match = key.match(/^[A-Z]{6}(\d{6})\d{2}[HM][0-9A-Z]{3}$/);
+            if (!key) {
+                errors.value.ine_key = 'La clave de elector es requerida';
+            } else if (!match) {
+                errors.value.ine_key = 'La clave de elector no es válida (18 caracteres)';
+            } else if (form.value.birthday && match[1] !== String(form.value.birthday).replaceAll('-', '').slice(2, 8)) {
+                errors.value.ine_key = 'La clave de elector no coincide con tu fecha de nacimiento';
+            }
+            break;
+        }
+        case 'efirma_serial': {
+            const serial = (form.value.efirma_serial || '').replace(/\s+/g, '');
+            if (serial && !/^\d{20}$/.test(serial)) {
+                errors.value.efirma_serial = 'Son 20 dígitos (déjalo vacío si no tienes e.firma)';
+            }
+            break;
+        }
     }
 };
 
 const validateForm = () => {
-    const requiredFields = ['name', 'last_name', 'maiden_name', 'gender', 'birthday', 'rfc', 'curp', 'state', 'email', 'phone', 'accept_privacy', 'authorize_credit_check'];
+    const requiredFields = ['name', 'last_name', 'maiden_name', 'gender', 'birthday', 'rfc', 'curp', 'ine_key', 'efirma_serial', 'state', 'email', 'phone', 'accept_privacy', 'authorize_credit_check'];
     requiredFields.forEach(field => validateField(field));
     return !Object.values(errors.value).some(error => error !== '');
 };
@@ -406,6 +471,8 @@ const validateForm = () => {
 const handleSubmit = async () => {
     form.value.curp = (form.value.curp || '').toUpperCase().trim();
     form.value.rfc = (form.value.rfc || '').toUpperCase().trim();
+    form.value.ine_key = (form.value.ine_key || '').toUpperCase().replace(/\s+/g, '');
+    form.value.efirma_serial = (form.value.efirma_serial || '').replace(/\s+/g, '');
     if (validateForm()) {
         await store.sendPersonalInfo();
     } else {

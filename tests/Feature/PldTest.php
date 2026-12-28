@@ -172,7 +172,16 @@ class PldTest extends TestCase
             ->assertStatus(422)->assertJsonPath('pld_high_risk', true);
 
         $note = 'Entrevista presencial; recursos provienen de su salario, se revisaron 3 recibos de nómina.';
-        $this->actingAs($manager)->putJson("/loans/{$loan->id}", ['status' => 'accepted', 'pld_review_note' => $note])->assertOk();
+        $this->actingAs($manager)->postJson("/loans/{$loan->id}/kyc/enhanced", [
+            'interview_date' => '2026-10-20', 'interview_mode' => 'presencial',
+            'relationship_purpose' => 'Crédito para remodelar su vivienda.',
+            'funds_origin_detail' => 'Salario como regidora municipal, depositado por nómina.',
+            'income_verified' => true, 'income_verification' => '3 recibos de nómina',
+            'home_visit' => false, 'references_checked' => false,
+            'pep_detail' => 'Regidora municipal 2024-2027; patrimonio de su salario.',
+            'conclusion' => $note, 'recommendation' => 'favorable',
+        ])->assertOk();
+        $this->actingAs($manager)->putJson("/loans/{$loan->id}", ['status' => 'accepted'])->assertOk();
 
         $loan->refresh();
         $this->assertSame($note, $loan->pld_review_note);

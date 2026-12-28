@@ -10,6 +10,7 @@ use App\Models\LoanProduct;
 use App\Models\PostalCode;
 use App\Models\Status;
 use App\Rules\Clabe;
+use App\Rules\ClaveElector;
 use App\Rules\Curp;
 use App\Rules\Rfc;
 use App\Services\AuditLogger;
@@ -35,6 +36,8 @@ class RequestCreditController extends Controller
         $request->merge([
             'curp' => strtoupper(trim((string) $request->curp)),
             'rfc' => strtoupper(trim((string) $request->rfc)),
+            'ine_key' => strtoupper(preg_replace('/\s+/', '', (string) $request->ine_key)),
+            'efirma_serial' => preg_replace('/\s+/', '', (string) $request->efirma_serial) ?: null,
         ]);
 
         $request->validate([
@@ -44,12 +47,17 @@ class RequestCreditController extends Controller
             'birthday' => 'required|date|before:-18 years',
             'curp' => ['required', 'string', new Curp],
             'rfc' => ['required', 'string', 'max:13', new Rfc],
+            'ine_key' => ['bail', 'required', 'string', 'size:18', new ClaveElector($request->birthday)],
+            'efirma_serial' => ['nullable', 'regex:/^\d{20}$/'],
             'email' => 'required|email|max:255',
             'phone' => ['required', 'regex:/^[0-9]{10}$/'],
             'accept_privacy' => 'accepted',
             'authorize_credit_check' => 'accepted',
         ], [
             'birthday.before' => 'Debes ser mayor de edad para solicitar un préstamo.',
+            'ine_key.required' => 'Captura la clave de elector de tu INE.',
+            'ine_key.size' => 'La clave de elector tiene 18 caracteres.',
+            'efirma_serial.regex' => 'El número de serie de la e.firma tiene 20 dígitos (déjalo vacío si no tienes e.firma).',
             'accept_privacy.accepted' => 'Debes aceptar el Aviso de Privacidad para continuar.',
             'authorize_credit_check.accepted' => 'Debes autorizar la consulta en Sociedades de Información Crediticia para continuar.',
         ]);
@@ -59,7 +67,7 @@ class RequestCreditController extends Controller
             return JsonResponse::error('Ya existe un registro con esa CURP. Inicia sesión en tu cuenta para solicitar otro préstamo o comunícate con nosotros.', 409);
         }
 
-        $data = $request->only(['email', 'phone', 'name', 'second_name', 'last_name', 'maiden_name', 'gender', 'birthday', 'state', 'rfc', 'curp']);
+        $data = $request->only(['email', 'phone', 'name', 'second_name', 'last_name', 'maiden_name', 'gender', 'birthday', 'state', 'rfc', 'curp', 'ine_key', 'efirma_serial']);
 
         $status = Status::where('name', 'PROFILE REGISTERED')->firstOrFail();
 

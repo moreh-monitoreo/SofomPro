@@ -11,7 +11,7 @@ class Loan extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['type', 'policy_folio', 'folio', 'customer_id', 'amount', 'purpose', 'purpose_description', 'term', 'score', 'approved_at', 'reject_at', 'start_at', 'paid_at', 'validation_started_at', 'disbursed_at', 'requested_amount', 'requested_term', 'approved_by', 'reject_reason', 'submitted_at', 'bureau_folio', 'bureau_result', 'pld_result', 'pld_evidence_path', 'validated_at', 'validated_by', 'disbursement_method', 'disbursement_reference', 'disbursed_by', 'disbursed_amount', 'disbursement_clabe', 'disbursement_receipt_path', 'bureau_score', 'policy_result', 'policy_override_reason', 'collector_id', 'pld_review_note', 'pld_reviewed_by'];
+    protected $fillable = ['type', 'policy_folio', 'folio', 'customer_id', 'amount', 'purpose', 'purpose_description', 'term', 'score', 'approved_at', 'reject_at', 'start_at', 'paid_at', 'validation_started_at', 'disbursed_at', 'requested_amount', 'requested_term', 'approved_by', 'reject_reason', 'submitted_at', 'bureau_folio', 'bureau_result', 'pld_result', 'pld_evidence_path', 'validated_at', 'validated_by', 'disbursement_method', 'disbursement_reference', 'disbursed_by', 'disbursed_amount', 'disbursement_clabe', 'disbursement_receipt_path', 'bureau_score', 'policy_result', 'policy_override_reason', 'collector_id', 'pld_review_note', 'pld_reviewed_by', 'pld_enhanced', 'pld_enhanced_at'];
 
     public const STAGES = [
         'incomplete' => 'Incompleta',
@@ -53,6 +53,8 @@ class Loan extends Model
 
     protected $casts = [
         'policy_result' => 'array',
+        'pld_enhanced' => 'array',
+        'pld_enhanced_at' => 'datetime',
     ];
 
     /** Etapa del flujo de la solicitud, calculada a partir de sus fechas. */

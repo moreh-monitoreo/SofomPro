@@ -71,8 +71,8 @@ class ExpedienteTest extends TestCase
         $this->assertSame(1, $seal->sequence);
         $this->assertSame('Aprobación del crédito', $seal->reason);
         $this->assertSame($manager->id, $seal->created_by);
-        // 4 documentos del cliente + contrato y 4 anexos
-        $this->assertCount(9, $seal->manifest['documents']);
+        // 4 documentos del cliente + contrato, 4 anexos y el formato KYC
+        $this->assertCount(10, $seal->manifest['documents']);
         $this->assertTrue(app(Expediente::class)->chainIsValid($loan));
         $this->assertDatabaseHas('audit_logs', ['action' => 'expediente.sealed', 'loan_id' => $loan->id]);
     }
@@ -219,7 +219,7 @@ class ExpedienteTest extends TestCase
         $this->assertNotFalse($zip->getFromName('LEEME.txt'));
         $zip->close();
 
-        $this->assertCount(9, $index['archivos']);
+        $this->assertCount(10, $index['archivos']);
         $this->assertTrue($index['cadena_de_sellos_valida']);
         $this->assertSame(['íntegro'], array_values(array_unique(array_column($index['archivos'], 'estado'))));
         $this->assertDatabaseHas('audit_logs', ['action' => 'expediente.exported', 'loan_id' => $loan->id]);
